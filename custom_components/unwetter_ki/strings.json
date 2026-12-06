@@ -2,19 +2,30 @@
   "config": {
     "step": {
       "user": {
-        "title": "Unwetter- & Flut-KI einrichten",
-        "description": "Gib deinen Ort ein. Das System ermittelt automatisch die Koordinaten und das Einzugsgebiet.",
+        "title": "Schritt 1: Ort & Region suchen",
+        "description": "Gib deinen Ortsnamen ein (z. B. Sünzhausen oder Freising).",
         "data": {
-          "ort": "Ort / Gemeinde (z. B. Sünzhausen oder Hallbergmoos)",
+          "ort": "Ort suchen",
           "radius_km": "Einzugsgebiet / Trichter-Radius (km)",
-          "github_repo": "Optional: GitHub Repo für Web-App (z. B. Micabu/suenzhausen-wetter)",
-          "github_token": "Optional: GitHub Token",
-          "ntfy_topic": "Optional: ntfy.sh Alarm-Kanal"
+          "telegram_token": "Optional: Telegram Bot-Token",
+          "telegram_chat_id": "Optional: Telegram Chat-ID",
+          "github_repo": "Optional: GitHub Repo für Web-App",
+          "github_token": "Optional: GitHub Token"
+        }
+      },
+      "feinjustierung": {
+        "title": "Schritt 2: Exakten Ortsteil & Punkt festlegen",
+        "description": "Wähle den richtigen Treffer aus der Liste und passe bei Bedarf Namen oder Koordinaten (z. B. Trichter-Zentrum) exakt an.",
+        "data": {
+          "auswahl": "Gefundene Orte (Bitte passenden auswählen)",
+          "anzeigename": "Anzeigename in App & Home Assistant",
+          "latitude": "Breitengrad (Latitude)",
+          "longitude": "Längengrad (Longitude)"
         }
       }
     },
     "error": {
-      "ort_nicht_gefunden": "Ort konnte nicht gefunden werden. Bitte Schreibweise prüfen."
+      "ort_nicht_gefunden": "Kein Ort gefunden. Bitte Schreibweise prüfen."
     }
   }
 }

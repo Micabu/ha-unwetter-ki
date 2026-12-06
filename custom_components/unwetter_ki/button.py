@@ -1,0 +1,44 @@
+import subprocess
+import importlib
+from homeassistant.components.button import ButtonEntity
+from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON
+from . import _sende_telegram, trainer, ki_modell
+
+BUTTONS = [
+    ("jetzt_pruefen", "Jetzt KI-Abfrage starten", "mdi:refresh"),
+    ("telegram_test", "Telegram Test-Alarm senden", "mdi:send-check"),
+    ("vorfall_melden", "Vorfall melden: Heute kritisch", "mdi:alert-plus"),
+    ("ki_trainieren", "KI mit neuen Daten neu trainieren", "mdi:brain"),
+    ("github_update", "Update von GitHub einspielen", "mdi:cloud-download"),
+]
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
+    async_add_entities([UnwetterKiButton(hass, coord, entry, k, n, ic) for k, n, ic in BUTTONS])
+
+class UnwetterKiButton(ButtonEntity):
+    def __init__(self, hass, coord, entry, key, name, icon):
+        self.hass, self._coord, self._entry, self._key = hass, coord, entry, key
+        self._attr_name = f"{entry.data[CONF_ORT]} {name}"
+        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_icon = icon
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": f"Unwetter-KI ({entry.data[CONF_ORT]})", "manufacturer": "Micabu KI"}
+
+    async def async_press(self) -> None:
+        d = self._entry.data
+        if self._key == "jetzt_pruefen":
+            await self._coord.async_request_refresh()
+        elif self._key == "telegram_test":
+            await self.hass.async_add_executor_job(_sende_telegram, d, f"✅ <b>Test-Alarm ({d[CONF_ORT]})</b>\nDein Unwetter-KI Wächter ist aktiv!")
+        elif self._key == "vorfall_melden":
+            await self.hass.async_add_executor_job(trainer.melde_kritischen_tag)
+            await self.hass.async_add_executor_job(trainer.trainiere_modell_neu, d[CONF_LAT], d[CONF_LON])
+            importlib.reload(ki_modell)
+            await self._coord.async_request_refresh()
+        elif self._key == "ki_trainieren":
+            await self.hass.async_add_executor_job(trainer.trainiere_modell_neu, d[CONF_LAT], d[CONF_LON])
+            importlib.reload(ki_modell)
+            await self._coord.async_request_refresh()
+        elif self._key == "github_update":
+            await self.hass.async_add_executor_job(subprocess.run, ["git", "-C", "/homeassistant/ha-unwetter-ki", "pull"], False)
+            await self.hass.async_add_executor_job(subprocess.run, ["cp", "-r", "/homeassistant/ha-unwetter-ki/custom_components/unwetter_ki", "/config/custom_components/"], False)
