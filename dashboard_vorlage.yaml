@@ -1,0 +1,37 @@
+views:
+  - title: Unwetter-KI Wächter
+    path: overview
+    icon: mdi:weather-lightning-rainy
+    cards:
+      - type: entities
+        title: 🚦 System-Status, Watchdog & Aktionen
+        show_header_toggle: false
+        entities:
+          - entity: sensor.unwetter_ki_ORT_ORT_gesamt_ampel
+            name: Gesamt-Bewertung
+          - entity: sensor.unwetter_ki_ORT_ORT_letztes_ki_update_watchdog
+            name: Letztes Update (Watchdog)
+          - entity: sensor.unwetter_ki_ORT_ORT_wettermodell_abgleich
+            name: Modell-Vergleich (ICON / ECMWF / GFS)
+          - entity: button.unwetter_ki_ORT_ORT_jetzt_ki_abfrage_starten
+            name: Jetzt KI-Abfrage starten
+          - entity: button.unwetter_ki_ORT_ORT_telegram_test_alarm_senden
+            name: Telegram Test-Alarm senden
+          - entity: button.unwetter_ki_ORT_ORT_vorfall_melden_heute_kritisch
+            name: Vorfall melden (Heute kritisch)
+          - entity: button.unwetter_ki_ORT_ORT_ki_mit_neuen_daten_neu_trainieren
+            name: KI jetzt neu trainieren
+      - type: entities
+        title: 🎛️ KI-Feinjustierung & Schwellenwerte
+        show_header_toggle: false
+        entities:
+          - entity: select.unwetter_ki_ORT_ORT_wettermodell_entscheidung
+            name: Modell-Entscheidung
+          - entity: number.unwetter_ki_ORT_ORT_ki_empfindlichkeit
+            name: KI-Empfindlichkeit
+          - entity: number.unwetter_ki_ORT_ORT_kritische_bodensattigung
+            name: Kritische Bodensättigung
+          - entity: number.unwetter_ki_ORT_ORT_regen_schwelle_hinweis_gelb
+            name: Regen-Hinweis (Gelb)
+          - entity: number.unwetter_ki_ORT_ORT_starkregen_schwelle_alarm_rot
+            name: Starkregen-Alarm (Rot)

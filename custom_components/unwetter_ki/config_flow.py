@@ -1,6 +1,7 @@
 import voluptuous as vol
 import requests
 from homeassistant import config_entries
+from homeassistant.core import callback
 from .const import (
     DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM,
     CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, DEFAULT_RADIUS
@@ -13,11 +14,15 @@ class UnwetterKiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._treffer = {}
         self._basis_daten = {}
 
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return UnwetterKiOptionsFlow(config_entry)
+
     async def async_step_user(self, user_input=None):
         errors = {}
         if user_input is not None:
-            ort = user_input[CONF_ORT]
-            treffer = await self.hass.async_add_executor_job(self._suche_orte, ort)
+            treffer = await self.hass.async_add_executor_job(self._suche_orte, user_input[CONF_ORT])
             if not treffer:
                 errors["base"] = "ort_nicht_gefunden"
             else:
@@ -39,10 +44,8 @@ class UnwetterKiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         erster_key = list(self._treffer.keys())[0]
         if user_input is not None:
             auswahl = self._treffer[user_input["auswahl"]]
-            lat = user_input.get(CONF_LAT) or auswahl["lat"]
-            lon = user_input.get(CONF_LON) or auswahl["lon"]
             name = user_input.get("anzeigename") or auswahl["kurz"]
-            daten = {**self._basis_daten, CONF_ORT: name, CONF_LAT: float(lat), CONF_LON: float(lon)}
+            daten = {**self._basis_daten, CONF_ORT: name, CONF_LAT: float(user_input[CONF_LAT]), CONF_LON: float(user_input[CONF_LON])}
             return self.async_create_entry(title=f"Unwetter-KI ({name})", data=daten)
 
         erster = self._treffer[erster_key]
@@ -66,3 +69,23 @@ class UnwetterKiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except Exception:
             pass
         return ergebnisse
+
+class UnwetterKiOptionsFlow(config_entries.OptionsFlow):
+    def __init__(self, entry):
+        self._entry = entry
+
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            self.hass.config_entries.async_update_entry(self._entry, data={**self._entry.data, **user_input})
+            await self.hass.config_entries.async_reload(self._entry.entry_id)
+            return self.async_create_entry(title="", data={})
+
+        d = self._entry.data
+        schema = vol.Schema({
+            vol.Required(CONF_RADIUS_KM, default=d.get(CONF_RADIUS_KM, DEFAULT_RADIUS)): vol.All(vol.Coerce(float), vol.Range(min=1.0, max=15.0)),
+            vol.Optional(CONF_TG_TOKEN, default=d.get(CONF_TG_TOKEN, "")): str,
+            vol.Optional(CONF_TG_CHAT, default=d.get(CONF_TG_CHAT, "")): str,
+            vol.Optional(CONF_GITHUB_REPO, default=d.get(CONF_GITHUB_REPO, "")): str,
+            vol.Optional(CONF_GITHUB_TOKEN, default=d.get(CONF_GITHUB_TOKEN, "")): str,
+        })
+        return self.async_show_form(step_id="init", data_schema=schema)
