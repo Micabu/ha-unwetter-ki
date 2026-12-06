@@ -1,0 +1,27 @@
+from homeassistant.components.select import SelectEntity
+from .const import DOMAIN, CONF_ORT
+
+AUSWAHL = [
+    ("strategie", "Wettermodell-Entscheidung", ["KI-Gewichtet", "Vorsichtig (Max)", "Konservativ (Median)"], "mdi:weather-cloudy-clock"),
+    ("design", "App-Farbschema", ["Dunkel", "Hell", "Kontrast"], "mdi:palette"),
+]
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    data = hass.data[DOMAIN][entry.entry_id]
+    async_add_entities([UnwetterKiSelect(data["coordinator"], data["settings"], entry, k, n, opt, ic) for k, n, opt, ic in AUSWAHL])
+
+class UnwetterKiSelect(SelectEntity):
+    def __init__(self, coord, settings, entry, key, name, options, icon):
+        self._coord, self._settings, self._key = coord, settings, key
+        self._attr_name = f"{entry.data[CONF_ORT]} {name}"
+        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_options, self._attr_icon = options, icon
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": f"Unwetter-KI ({entry.data[CONF_ORT]})", "manufacturer": "Micabu KI"}
+
+    @property
+    def current_option(self): return self._settings[self._key]
+
+    async def async_select_option(self, option: str):
+        self._settings[self._key] = option
+        self.async_write_ha_state()
+        await self._coord.async_request_refresh()

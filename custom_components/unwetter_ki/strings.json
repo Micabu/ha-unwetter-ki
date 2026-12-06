@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Unwetter- & Flut-KI einrichten",
+        "description": "Gib deinen Ort ein. Das System ermittelt automatisch die Koordinaten und das Einzugsgebiet.",
+        "data": {
+          "ort": "Ort / Gemeinde (z. B. Sünzhausen oder Hallbergmoos)",
+          "radius_km": "Einzugsgebiet / Trichter-Radius (km)",
+          "github_repo": "Optional: GitHub Repo für Web-App (z. B. Micabu/suenzhausen-wetter)",
+          "github_token": "Optional: GitHub Token",
+          "ntfy_topic": "Optional: ntfy.sh Alarm-Kanal"
+        }
+      }
+    },
+    "error": {
+      "ort_nicht_gefunden": "Ort konnte nicht gefunden werden. Bitte Schreibweise prüfen."
+    }
+  }
+}

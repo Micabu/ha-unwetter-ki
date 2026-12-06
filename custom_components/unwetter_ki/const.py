@@ -1,0 +1,9 @@
+DOMAIN = "unwetter_ki"
+CONF_ORT = "ort"
+CONF_LAT = "latitude"
+CONF_LON = "longitude"
+CONF_RADIUS_KM = "radius_km"
+CONF_GITHUB_REPO = "github_repo"
+CONF_GITHUB_TOKEN = "github_token"
+CONF_NTFY_TOPIC = "ntfy_topic"
+DEFAULT_RADIUS = 2.5
