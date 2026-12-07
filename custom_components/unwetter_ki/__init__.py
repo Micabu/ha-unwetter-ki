@@ -120,8 +120,13 @@ def _berechne_ki_daten(cfg_entry, settings):
     t_akt = float(agrar.get("temp", 10))
     dwd_stark = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STARKREGEN","DAUERREGEN","GEWITTER","UNWETTER"]) for x in dwd)
     beton = (max_saett <= 22 or t_akt <= 0.0) and (max_r3h >= 12.0 or max_1h >= 8.0)
+    dwd_sturm = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STURM","ORKAN","WINDBÖEN"]) for x in dwd)
+    dwd_hagel = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["HAGEL","SCHWERES GEWITTER","UNWETTER"]) for x in dwd)
     hang_flut = (voll and (max_r3h >= settings["regen_alarm"] or max_1h >= 10.0)) or beton or (dwd_stark and (voll or max_saett <= 22 or t_akt <= 0.0)) or max_1h >= 15.0
-    rot = hang_flut or max_risiko >= 60 or max_boeen >= 85
+    sturm_alarm = max_boeen >= 85 or dwd_sturm
+    hagel_alarm = (max_cape >= 1500 and (max_r3h >= 2.0 or max_1h >= 1.5)) or dwd_hagel
+    alarm_typ = "FLUT" if hang_flut else ("HAGEL" if hagel_alarm else ("STURM" if sturm_alarm else "ALLGEMEIN"))
+    rot = hang_flut or sturm_alarm or hagel_alarm or max_risiko >= 60
     gelb = (voll and (max_r3h >= settings["regen_hinweis"] or (max_trend > 0 and max_r3h >= 1.5))) or zulauf or max_risiko >= 25 or max_boeen >= 60 or len(dwd) > 0
     ampel = "ROT" if rot else ("GELB" if gelb else "GRUEN")
     titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("ERHÖHTE AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
@@ -141,7 +146,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd
     }
     _github_upload(cfg_entry, status)
-    _alarm_manager(cfg_entry, ampel, hang_flut, begr, status["modell_check"], max_r3h)
+    _alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
     return status
 def _sende_telegram(cfg, text):
     tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
@@ -162,20 +167,28 @@ def _github_upload(cfg_entry, status):
             requests.put(api, headers=hdr, json=payload, timeout=10)
         except Exception: pass
 
-def _alarm_manager(cfg, ampel, hang_flut, begr, mod_txt, r3h):
+def _alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
     import time
     st_f = "/config/.storage/unwetter_ki_alarm.json"
     try: st = json.load(open(st_f))
-    except Exception: st = {"last_ts": 0, "active": False, "r3h": 0}
+    except Exception: st = {"last_ts": 0, "active": False, "r3h": 0, "typ": ""}
     now = time.time()
     if ampel == "ROT":
-        if not st.get("active") or (now - st.get("last_ts", 0) > 3600) or (r3h >= st.get("r3h", 0) + 5.0):
-            hdr = "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM" if hang_flut else "🚨 <b>UNWETTER-ALARM"
+        eskalation = (typ == "FLUT" and st.get("typ") != "FLUT") or (r3h >= st.get("r3h", 0) + 5.0)
+        if not st.get("active") or (now - st.get("last_ts", 0) > 3600) or eskalation:
+            titel_map = {"FLUT": "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM", "HAGEL": "🧊🚨 <b>HAGEL- & GEWITTER-ALARM", "STURM": "💨🚨 <b>STURM- & ORKAN-ALARM"}
+            hdr = titel_map.get(typ, "🚨 <b>UNWETTER-ALARM")
             _sende_telegram(cfg, f"{hdr} ({cfg[CONF_ORT]})</b>\n{begr}\n{mod_txt}")
-            if hang_flut:
-                time.sleep(6); _sende_telegram(cfg, f"⚠️ <b>ACHTUNG WASSERABFLUSS:</b> Felder können keinen Regen mehr aufnehmen! ({r3h} mm/3h)")
-                time.sleep(6); _sende_telegram(cfg, "🆘 <b>SOFORT PRÜFEN:</b> Einläufe, Keller & Hanglagen kontrollieren!")
-            json.dump({"last_ts": now, "active": True, "r3h": r3h}, open(st_f, "w"))
+            time.sleep(6)
+            if typ == "FLUT":
+                _sende_telegram(cfg, f"⚠️ <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!")
+            elif typ == "HAGEL":
+                _sende_telegram(cfg, "⚠️ <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!")
+            elif typ == "STURM":
+                _sende_telegram(cfg, f"⚠️ <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")
+            time.sleep(6)
+            _sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!")
+            json.dump({"last_ts": now, "active": True, "r3h": r3h, "typ": typ}, open(st_f, "w"))
     elif st.get("active"):
-        _sende_telegram(cfg, f"✅ <b>ENTWARNUNG ({cfg[CONF_ORT]}):</b> Akute Unwetter- & Sturzflutgefahr ist vorüber.")
-        json.dump({"last_ts": 0, "active": False, "r3h": 0}, open(st_f, "w"))
+        _sende_telegram(cfg, f"✅ <b>ENTWARNUNG ({cfg[CONF_ORT]}):</b> Akute Unwettergefahr ist vorüber.")
+        json.dump({"last_ts": 0, "active": False, "r3h": 0, "typ": ""}, open(st_f, "w"))
