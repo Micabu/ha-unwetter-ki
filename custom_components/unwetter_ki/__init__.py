@@ -79,7 +79,10 @@ def _berechne_ki_daten(cfg_entry, settings):
                 "temp": round(t_now, 1), "temp_min": round(t_min24, 1), "uv": round(uv_max, 1),
                 "wind_kmh": round(w_now, 1), "wind_dir": _wind_dir(float(w_dir.iloc[idx_now])),
                 "verdunstung": round(float(et0.iloc[idx_now:idx_now+24].sum()), 1), "taupunkt": round(float(dew.iloc[idx_now]), 1),
-                "frost": t_min24 <= 1.5, "spritzwetter": "Ungünstig (Wind/Regen/Frost)" if (w_now > 15 or p.iloc[idx_now:idx_now+3].sum() > 0.5 or t_now < 5) else "Optimal (Befahrbar)"
+                "frost": t_min24 <= 1.5, "spritzwetter": "Ungünstig (Wind/Regen/Frost)" if (w_now > 15 or p.iloc[idx_now:idx_now+3].sum() > 0.5 or t_now < 5) else "Optimal (Befahrbar)",
+                "boden_aufnahme": "Eingeschränkt (Frost)" if t_now <= 0 else ("Kritisch (kaum Aufnahme)" if saett >= 85 else ("Mäßig (teilgesättigt)" if saett >= 65 else "Gut (aufnahmefähig)")),
+                "erosions_risiko": "Hoch" if (float(p.iloc[idx_now:idx_now+6].max()) >= 8.0 or (saett >= 80 and float(p.iloc[idx_now:idx_now+6].max()) >= 4.0)) else ("Mittel" if float(p.iloc[idx_now:idx_now+6].max()) >= 2.5 else "Gering"),
+                "trocken_tage": next((d_i for d_i in range(0, idx_now//24 + 1) if float(p.iloc[max(0, idx_now-(d_i+1)*24):max(1, idx_now-d_i*24)].sum()) >= 0.5), idx_now//24)
             }
             for day_i in range(5):
                 s_i, e_i = idx_now + day_i*24, idx_now + (day_i+1)*24
