@@ -98,7 +98,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         sc = ki_modell.score([r3h/3.0, r3h, float(p.iloc[max(0, idx_now-48):idx_now].sum()), float(b1.iloc[idx_now]), float(b2.iloc[idx_now])])
         risiko = min(100.0, round((sc[1] if isinstance(sc, list) else float(sc)) * 100 * (settings["empfindlichkeit"]/50.0), 1))
         boeen, c_max = float(w_gst[idx_now:idx_now+3].max()), float(cape.iloc[idx_now:idx_now+3].max())
-        orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
+        orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_1h_mm": round(float(p.iloc[idx_now:idx_now+3].max()), 1), "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
     max_saett = max((v["bodensaettigung_prozent"] for v in orte_erg.values()), default=0)
     max_boeen = max((v["boeen_kmh"] for v in orte_erg.values()), default=0)
     max_r3h = max((v["regen_3h_mm"] for v in orte_erg.values()), default=0)
@@ -116,8 +116,12 @@ def _berechne_ki_daten(cfg_entry, settings):
     suenz_r = orte_erg.get(cfg_entry[CONF_ORT], {}).get("regen_3h_mm", 0)
     zulauf = west_r >= 5.0 and west_r > suenz_r + 2.0
     voll = max_saett >= settings["boden_schwelle"]
-    beton = max_saett <= 22 and max_r3h >= 15.0
-    rot = (voll and max_r3h >= settings["regen_alarm"]) or beton or max_risiko >= 60 or max_boeen >= 85
+    max_1h = max((float(orte_erg[k].get("regen_1h_mm", 0)) for k in orte_erg), default=0)
+    t_akt = float(agrar.get("temp", 10))
+    dwd_stark = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STARKREGEN","DAUERREGEN","GEWITTER","UNWETTER"]) for x in dwd)
+    beton = (max_saett <= 22 or t_akt <= 0.0) and (max_r3h >= 12.0 or max_1h >= 8.0)
+    hang_flut = (voll and (max_r3h >= settings["regen_alarm"] or max_1h >= 10.0)) or beton or (dwd_stark and (voll or max_saett <= 22 or t_akt <= 0.0)) or max_1h >= 15.0
+    rot = hang_flut or max_risiko >= 60 or max_boeen >= 85
     gelb = (voll and (max_r3h >= settings["regen_hinweis"] or (max_trend > 0 and max_r3h >= 1.5))) or zulauf or max_risiko >= 25 or max_boeen >= 60 or len(dwd) > 0
     ampel = "ROT" if rot else ("GELB" if gelb else "GRUEN")
     titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("ERHÖHTE AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
@@ -137,7 +141,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd
     }
     _github_upload(cfg_entry, status)
-    if ampel == "ROT": _sende_telegram(cfg_entry, f"🚨 <b>UNWETTER-ALARM ({cfg_entry[CONF_ORT]})</b>\n{begr}\n{status['modell_check']}")
+    _alarm_manager(cfg_entry, ampel, hang_flut, begr, status["modell_check"], max_r3h)
     return status
 def _sende_telegram(cfg, text):
     tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
@@ -157,3 +161,21 @@ def _github_upload(cfg_entry, status):
             if sha: payload["sha"] = sha
             requests.put(api, headers=hdr, json=payload, timeout=10)
         except Exception: pass
+
+def _alarm_manager(cfg, ampel, hang_flut, begr, mod_txt, r3h):
+    import time
+    st_f = "/config/.storage/unwetter_ki_alarm.json"
+    try: st = json.load(open(st_f))
+    except Exception: st = {"last_ts": 0, "active": False, "r3h": 0}
+    now = time.time()
+    if ampel == "ROT":
+        if not st.get("active") or (now - st.get("last_ts", 0) > 3600) or (r3h >= st.get("r3h", 0) + 5.0):
+            hdr = "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM" if hang_flut else "🚨 <b>UNWETTER-ALARM"
+            _sende_telegram(cfg, f"{hdr} ({cfg[CONF_ORT]})</b>\n{begr}\n{mod_txt}")
+            if hang_flut:
+                time.sleep(6); _sende_telegram(cfg, f"⚠️ <b>ACHTUNG WASSERABFLUSS:</b> Felder können keinen Regen mehr aufnehmen! ({r3h} mm/3h)")
+                time.sleep(6); _sende_telegram(cfg, "🆘 <b>SOFORT PRÜFEN:</b> Einläufe, Keller & Hanglagen kontrollieren!")
+            json.dump({"last_ts": now, "active": True, "r3h": r3h}, open(st_f, "w"))
+    elif st.get("active"):
+        _sende_telegram(cfg, f"✅ <b>ENTWARNUNG ({cfg[CONF_ORT]}):</b> Akute Unwetter- & Sturzflutgefahr ist vorüber.")
+        json.dump({"last_ts": 0, "active": False, "r3h": 0}, open(st_f, "w"))
