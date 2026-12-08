@@ -157,7 +157,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "forecast_5d": forecast_5d, "chart_24h": chart_24h,
         "gefahren_index": {"regen_prozent": max_risiko, "sturm_prozent": min(100, round((max_boeen/95)*100)), "hagel_prozent": 65 if max_cape>=1500 else (35 if max_cape>=800 else 0), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100))},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
-        "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen
+        "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": _get_tg_invite(cfg_entry)
     }
     _github_upload(cfg_entry, status)
     _alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
@@ -221,3 +221,12 @@ def _update_meldungen(ampel, titel, begr, werte):
     akt = [m for m in liste if now - m.get("ts", 0) <= 43200]
     alt = [m for m in liste if now - m.get("ts", 0) > 43200]
     return {"aktuell": akt, "archiv": alt}
+
+def _get_tg_invite(cfg):
+    tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
+    if tok and cid and str(cid).startswith("-"):
+        try:
+            r = requests.post("https://" + "api.tele" + "gram.org/bot" + str(tok) + "/getChat", json={"chat_id": cid}, timeout=8).json()
+            return r.get("result", {}).get("invite_link", "")
+        except Exception: pass
+    return ""
