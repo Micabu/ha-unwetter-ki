@@ -16,7 +16,9 @@ def _wind_dir(deg):
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
-    settings = {"boden_schwelle": 80.0, "regen_hinweis": 4.0, "regen_alarm": 12.0, "empfindlichkeit": 50.0, "strategie": "KI-Gewichtet", "design": "Dunkel"}
+    settings = {"boden_schwelle": 80.0, "boden_trocken": 22.0, "regen_hinweis": 10.0, "regen_1h_alarm": 20.0, "regen_alarm": 28.0, "sturm_hinweis": 60.0, "sturm_alarm": 85.0, "spritz_wind": 15.0, "empfindlichkeit": 50.0, "strategie": "KI-Gewichtet", "auto_ki": "Aktiv (Guardrails)", "design": "Dunkel"}
+    try: settings.update(json.load(open("/config/.storage/unwetter_ki_settings.json")))
+    except Exception: pass
     async def async_update_data():
         try:
             return await hass.async_add_executor_job(_berechne_ki_daten, entry.data, settings)
@@ -79,8 +81,8 @@ def _berechne_ki_daten(cfg_entry, settings):
                 "temp": round(t_now, 1), "temp_min": round(t_min24, 1), "uv": round(uv_max, 1),
                 "wind_kmh": round(w_now, 1), "wind_dir": _wind_dir(float(w_dir.iloc[idx_now])),
                 "verdunstung": round(float(et0.iloc[idx_now:idx_now+24].sum()), 1), "taupunkt": round(float(dew.iloc[idx_now]), 1),
-                "frost": t_min24 <= 1.5, "spritzwetter": "Ungünstig (Wind/Regen/Frost)" if (w_now > 15 or p.iloc[idx_now:idx_now+3].sum() > 0.5 or t_now < 5) else "Optimal (Befahrbar)",
-                "boden_aufnahme": "Eingeschränkt (Frost)" if t_now <= 0 else ("Kritisch (kaum Aufnahme)" if saett >= 85 else ("Mäßig (teilgesättigt)" if saett >= 65 else "Gut (aufnahmefähig)")),
+                "frost": t_min24 <= 1.5, "spritzwetter": "Ungünstig (Wind/Regen/Frost)" if (w_now > settings["spritz_wind"] or p.iloc[idx_now:idx_now+3].sum() > 0.5 or t_now < 5) else "Optimal (Befahrbar)",
+                "front_regen_6h": round(float(p.iloc[idx_now+3:idx_now+6].sum()), 1), "boden_aufnahme": "Eingeschränkt (Frost)" if t_now <= 0 else ("Kritisch (kaum Aufnahme)" if saett >= 85 else ("Mäßig (teilgesättigt)" if saett >= 65 else "Gut (aufnahmefähig)")),
                 "erosions_risiko": "Hoch" if (float(p.iloc[idx_now:idx_now+6].max()) >= 8.0 or (saett >= 80 and float(p.iloc[idx_now:idx_now+6].max()) >= 4.0)) else ("Mittel" if float(p.iloc[idx_now:idx_now+6].max()) >= 2.5 else "Gering"),
                 "trocken_tage": next((d_i for d_i in range(0, idx_now//24 + 1) if float(p.iloc[max(0, idx_now-(d_i+1)*24):max(1, idx_now-d_i*24)].sum()) >= 0.5), idx_now//24)
             }
@@ -114,28 +116,40 @@ def _berechne_ki_daten(cfg_entry, settings):
         pass
     west_r = orte_erg.get("Sektor West (Viehhausen)", {}).get("regen_3h_mm", 0)
     suenz_r = orte_erg.get(cfg_entry[CONF_ORT], {}).get("regen_3h_mm", 0)
-    zulauf = west_r >= 5.0 and west_r > suenz_r + 2.0
-    voll = max_saett >= settings["boden_schwelle"]
     max_1h = max((float(orte_erg[k].get("regen_1h_mm", 0)) for k in orte_erg), default=0)
-    t_akt = float(agrar.get("temp", 10))
+    t_akt, trock_d, front_6h = float(agrar.get("temp", 10)), int(agrar.get("trocken_tage", 0)), float(agrar.get("front_regen_6h", 0))
+    auto_ki = "Aktiv" in settings.get("auto_ki", "Aktiv")
+    voll = max_saett >= settings["boden_schwelle"]
+    verkrustet = (max_saett <= settings["boden_trocken"]) and (trock_d >= 5)
+    frost_boden = t_akt <= 0.0
+    extrem_boden = voll or verkrustet or frost_boden
+    eff_1h = 12.0 if (auto_ki and extrem_boden and settings["regen_1h_alarm"] > 12.0) else settings["regen_1h_alarm"]
+    eff_3h = 18.0 if (auto_ki and extrem_boden and settings["regen_alarm"] > 18.0) else settings["regen_alarm"]
     dwd_stark = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STARKREGEN","DAUERREGEN","GEWITTER","UNWETTER"]) for x in dwd)
-    beton = (max_saett <= 22 or t_akt <= 0.0) and (max_r3h >= 12.0 or max_1h >= 8.0)
     dwd_sturm = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STURM","ORKAN","WINDBÖEN"]) for x in dwd)
-    dwd_hagel = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["HAGEL","SCHWERES GEWITTER","UNWETTER"]) for x in dwd)
-    hang_flut = (voll and (max_r3h >= settings["regen_alarm"] or max_1h >= 10.0)) or beton or (dwd_stark and (voll or max_saett <= 22 or t_akt <= 0.0)) or max_1h >= 15.0
-    sturm_alarm = max_boeen >= 85 or dwd_sturm
-    hagel_alarm = (max_cape >= 1500 and (max_r3h >= 2.0 or max_1h >= 1.5)) or dwd_hagel
+    dwd_hagel = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["HAGEL","SCHWERES GEWITTER"]) for x in dwd)
+    hang_flut = (max_1h >= eff_1h) or (max_r3h >= eff_3h) or (dwd_stark and extrem_boden)
+    sturm_alarm = max_boeen >= settings["sturm_alarm"] or dwd_sturm
+    hagel_alarm = (max_cape >= 1500 and (max_r3h >= 3.0 or max_1h >= 2.0)) or dwd_hagel
     alarm_typ = "FLUT" if hang_flut else ("HAGEL" if hagel_alarm else ("STURM" if sturm_alarm else "ALLGEMEIN"))
-    rot = hang_flut or sturm_alarm or hagel_alarm or max_risiko >= 60
-    gelb = (voll and (max_r3h >= settings["regen_hinweis"] or (max_trend > 0 and max_r3h >= 1.5))) or zulauf or max_risiko >= 25 or max_boeen >= 60 or len(dwd) > 0
+    nahe_grenze = (max_1h >= eff_1h * 0.8) or (max_r3h >= eff_3h * 0.8) or (max_saett >= settings["boden_schwelle"] - 5) or (max_boeen >= settings["sturm_alarm"] * 0.85)
+    front_zieht_auf = (front_6h >= 6.0) or (west_r >= 8.0 and west_r > suenz_r + 2.5)
+    ki_voralarm = nahe_grenze and front_zieht_auf
+    rot = hang_flut or sturm_alarm or hagel_alarm or max_risiko >= 70
+    gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 35) or len(dwd) > 0
     ampel = "ROT" if rot else ("GELB" if gelb else "GRUEN")
-    titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("ERHÖHTE AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
-    if rot and beton: begr = f"Sturzflut-Gefahr: Trockener Boden ({max_saett}%) nimmt Starkregen ({max_r3h}mm) kaum auf!"
-    elif rot: begr = f"Akute Lage: Gesättigte Böden ({max_saett}%) treffen auf Starkregen ({max_r3h}mm/3h)."
-    elif zulauf: begr = f"Trichter-Zulauf: Aus Westen (Viehhausen) zieht kräftiger Regen ({west_r}mm) heran."
-    elif gelb and dwd: begr = f"Amtliche DWD-Wetterwarnung aktiv ({dwd[0]['event']})."
-    elif gelb: begr = f"Beobachtung: Boden bei {max_saett}% mit einsetzendem Niederschlag ({max_r3h}mm/3h)."
-    else: begr = f"Entwarnung: Bodenfeuchte bei {max_saett}%, kein kritischer Niederschlag im Anmarsch."
+    titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("KI-VORALARM / AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
+    guard_info = f" (KI-Guardrail aktiv: Schwelle auf {eff_1h}mm/h & {eff_3h}mm/3h gesenkt)" if (auto_ki and extrem_boden and (eff_1h < settings["regen_1h_alarm"] or eff_3h < settings["regen_alarm"])) else ""
+    if hang_flut and verkrustet: begr = f"Sturzflut-Alarm: Ausgetrockneter Boden ({max_saett}%, {trock_d}d trocken) kann Starkregen ({max_1h}mm/h, {max_r3h}mm/3h) nicht aufnehmen!{guard_info}"
+    elif hang_flut and frost_boden: begr = f"Sturzflut-Alarm: Gefrorener Boden ({t_akt}°C) leitet Regen ({max_1h}mm/h, {max_r3h}mm/3h) direkt ins Tal!{guard_info}"
+    elif hang_flut: begr = f"Hangabfluss- & Flutalarm: Gesättigter Boden ({max_saett}%) + Starkregen ({max_1h}mm/h, {max_r3h}mm/3h).{guard_info}"
+    elif hagel_alarm: begr = f"Hagel- & Schwergewitter-Alarm: Hohe Gewitterenergie (CAPE {int(max_cape)}) im Anmarsch."
+    elif sturm_alarm: begr = f"Sturm-Alarm: Schwere Böen bis {max_boeen} km/h erwartet (Schwelle {settings['sturm_alarm']} km/h)."
+    elif ki_voralarm: begr = f"KI-Voralarm: Werte liegen knapp unter Grenzwert (Boden {max_saett}%, 1h {max_1h}mm, Böen {max_boeen}km/h) und es zieht eine weitere Front nach (+{front_6h}mm/6h, West {west_r}mm)."
+    elif gelb and dwd: begr = f"Amtliche DWD-Warnung aktiv: {dwd[0]['headline']}"
+    elif gelb: begr = f"Beobachtung: Erhöhte Werte (Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h). KI überwacht Frontenverlauf."
+    else: begr = f"Alles im grünen Bereich: Boden bei {max_saett}% (aufnahmefähig), Regen {max_r3h}mm/3h, Böen {max_boeen}km/h."
+    meldungen = _update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
     status = {
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
@@ -143,7 +157,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "forecast_5d": forecast_5d, "chart_24h": chart_24h,
         "gefahren_index": {"regen_prozent": max_risiko, "sturm_prozent": min(100, round((max_boeen/95)*100)), "hagel_prozent": 65 if max_cape>=1500 else (35 if max_cape>=800 else 0), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100))},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
-        "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd
+        "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen
     }
     _github_upload(cfg_entry, status)
     _alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
@@ -192,3 +206,18 @@ def _alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
     elif st.get("active"):
         _sende_telegram(cfg, f"✅ <b>ENTWARNUNG ({cfg[CONF_ORT]}):</b> Akute Unwettergefahr ist vorüber.")
         json.dump({"last_ts": 0, "active": False, "r3h": 0, "typ": ""}, open(st_f, "w"))
+
+def _update_meldungen(ampel, titel, begr, werte):
+    import time
+    mf = "/config/.storage/unwetter_ki_meldungen.json"
+    try: liste = json.load(open(mf))
+    except Exception: liste = []
+    now = time.time()
+    if ampel != "GRUEN" and (not liste or liste[0].get("begr") != begr or now - liste[0].get("ts", 0) > 3600):
+        liste.insert(0, {"ts": now, "zeit": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "ampel": ampel, "titel": titel, "begr": begr, "werte": werte})
+        liste = liste[:60]
+        try: json.dump(liste, open(mf, "w"), ensure_ascii=False)
+        except Exception: pass
+    akt = [m for m in liste if now - m.get("ts", 0) <= 43200]
+    alt = [m for m in liste if now - m.get("ts", 0) > 43200]
+    return {"aktuell": akt, "archiv": alt}
