@@ -110,7 +110,7 @@ def _berechne_ki_daten(cfg_entry, settings):
     try:
         for a in requests.get(url_dwd, timeout=10).json().get("alerts", []):
             txt = a.get("headline_de") or a.get("event_de", "")
-            if txt and not any(x in txt.upper() for x in ["NEBEL", "FROST", "GLÄTTE"]):
+            if txt and not any(x in txt.upper() for x in ["NEBEL", "FROST", "GLÄTTE", "LEICHTEM SCHNEEFALL", "LEICHTER SCHNEEFALL"]):
                 dwd.append({"event": a.get("event_de", ""), "headline": txt})
     except Exception:
         pass
@@ -126,7 +126,7 @@ def _berechne_ki_daten(cfg_entry, settings):
     eff_1h = 12.0 if (auto_ki and extrem_boden and settings["regen_1h_alarm"] > 12.0) else settings["regen_1h_alarm"]
     eff_3h = 18.0 if (auto_ki and extrem_boden and settings["regen_alarm"] > 18.0) else settings["regen_alarm"]
     dwd_stark = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STARKREGEN","DAUERREGEN","GEWITTER","UNWETTER"]) for x in dwd)
-    dwd_sturm = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STURM","ORKAN","WINDBÖEN"]) for x in dwd)
+    dwd_sturm = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STURMBÖEN", "SCHWERE STURM", "ORKAN"]) for x in dwd)
     dwd_hagel = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["HAGEL","SCHWERES GEWITTER"]) for x in dwd)
     hang_flut = (max_1h >= eff_1h) or (max_r3h >= eff_3h) or (dwd_stark and extrem_boden)
     sturm_alarm = max_boeen >= settings["sturm_alarm"] or dwd_sturm
