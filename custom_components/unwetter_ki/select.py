@@ -1,8 +1,10 @@
+import json
 from homeassistant.components.select import SelectEntity
 from .const import DOMAIN, CONF_ORT
 
 AUSWAHL = [
     ("strategie", "Wettermodell-Entscheidung", ["KI-Gewichtet", "Vorsichtig (Max)", "Konservativ (Median)"], "mdi:weather-cloudy-clock"),
+    ("auto_ki", "KI-Auto-Feinjustierung", ["Aktiv (Guardrails)", "Manuell (Feste Werte)"], "mdi:auto-fix"),
     ("design", "App-Farbschema", ["Dunkel", "Hell", "Kontrast"], "mdi:palette"),
 ]
 
@@ -23,5 +25,7 @@ class UnwetterKiSelect(SelectEntity):
 
     async def async_select_option(self, option: str):
         self._settings[self._key] = option
+        try: json.dump(self._settings, open("/config/.storage/unwetter_ki_settings.json", "w"))
+        except Exception: pass
         self.async_write_ha_state()
         await self._coord.async_request_refresh()
