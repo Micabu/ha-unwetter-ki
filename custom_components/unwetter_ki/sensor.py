@@ -4,6 +4,9 @@ from .const import DOMAIN, CONF_ORT
 
 SENSOREN = [
     ("ampel", "Gesamt-Ampel", None, "mdi:traffic-light", False),
+    ("ki_entscheidung", "KI-Entscheidung & Begründung", None, "mdi:brain", False),
+    ("spritz_ampel", "Spritz-Ampel (Acker)", None, "mdi:tractor", False),
+    ("erosions_risiko", "Erosions- & Abspülrisiko", None, "mdi:landslide", False),
     ("regen_risiko", "KI Regen-Risiko", "%", "mdi:weather-pouring", True),
     ("sturm_risiko", "KI Wind/Sturm-Risiko", "%", "mdi:weather-windy", True),
     ("hagel_risiko", "KI Hagel-Risiko", "%", "mdi:weather-hail", True),
@@ -28,20 +31,13 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_native_unit_of_measurement = unit
         self._attr_icon = icon
-        if is_stat:
-            self._attr_state_class = SensorStateClass.MEASUREMENT
+        if is_stat: self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": f"Unwetter-KI ({entry.data[CONF_ORT]})", "manufacturer": "Micabu KI"}
 
     @property
     def native_value(self):
         d = self.coordinator.data
         if not d: return None
-        g, sp = d["gefahren_index"], d["spitzenwerte_trichter"]
-        mapping = {
-            "ampel": d["ampel"], "regen_risiko": g["regen_prozent"], "sturm_risiko": g["sturm_prozent"],
-            "hagel_risiko": g["hagel_prozent"], "blitz_risiko": g["blitz_gewitter_prozent"],
-            "boeen": sp["max_boeen_kmh"], "bodensaettigung": sp["bodensaettigung_prozent"],
-            "regen_dauer": sp["regen_dauer_std"], "regen_3h": sp["regen_3h_mm"],
-            "modell_check": d["modell_check"], "aktualisiert": d["aktualisiert"]
-        }
-        return mapping.get(self._key)
+        g, sp, ag = d["gefahren_index"], d["spitzenwerte_trichter"], d.get("agrar", {})
+        m = {"ampel": d["ampel"], "ki_entscheidung": (d.get("ki_begruendung") or "")[:250], "spritz_ampel": ag.get("spritzwetter"), "erosions_risiko": ag.get("erosions_risiko"), "regen_risiko": g["regen_prozent"], "sturm_risiko": g["sturm_prozent"], "hagel_risiko": g["hagel_prozent"], "blitz_risiko": g["blitz_gewitter_prozent"], "boeen": sp["max_boeen_kmh"], "bodensaettigung": sp["bodensaettigung_prozent"], "regen_dauer": sp["regen_dauer_std"], "regen_3h": sp["regen_3h_mm"], "modell_check": d["modell_check"], "aktualisiert": d["aktualisiert"]}
+        return m.get(self._key)
