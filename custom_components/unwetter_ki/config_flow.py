@@ -17,7 +17,7 @@ class UnwetterKiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        return UnwetterKiOptionsFlow(config_entry)
+        return UnwetterKiOptionsFlow()
 
     async def async_step_user(self, user_input=None):
         errors = {}
@@ -71,16 +71,14 @@ class UnwetterKiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return ergebnisse
 
 class UnwetterKiOptionsFlow(config_entries.OptionsFlow):
-    def __init__(self, entry):
-        self._entry = entry
-
     async def async_step_init(self, user_input=None):
         if user_input is not None:
-            self.hass.config_entries.async_update_entry(self._entry, data={**self._entry.data, **user_input})
-            await self.hass.config_entries.async_reload(self._entry.entry_id)
+            self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, **user_input})
+            self.hass.async_create_task(
+                self.hass.config_entries.async_reload(self.config_entry.entry_id))
             return self.async_create_entry(title="", data={})
 
-        d = self._entry.data
+        d = self.config_entry.data
         schema = vol.Schema({
             vol.Required(CONF_RADIUS_KM, default=d.get(CONF_RADIUS_KM, DEFAULT_RADIUS)): vol.All(vol.Coerce(float), vol.Range(min=1.0, max=15.0)),
             vol.Optional(CONF_TG_TOKEN, default=d.get(CONF_TG_TOKEN, "")): str,
