@@ -168,7 +168,7 @@ def _berechne_ki_daten(cfg_entry, settings):
     ki_regen_prob = min(100, round((float(agrar.get("regen_prob_3h", 0)) * 0.6) + ((mod_hits / 3.0) * 100 * 0.4)))
     if max_r3h >= 0.3 and ki_regen_prob < 65: ki_regen_prob = 75
     status = {
-        "ki_checks_gesamt": len(meldungen.get("archiv",[])) + 450, "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
+        "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "chart_24h": chart_24h,
