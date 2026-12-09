@@ -150,11 +150,25 @@ def _berechne_ki_daten(cfg_entry, settings):
     elif gelb: begr = f"Beobachtung: Erhöhte Werte (Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h). KI überwacht Frontenverlauf."
     else: begr = f"Alles im grünen Bereich: Boden bei {max_saett}% (aufnahmefähig), Regen {max_r3h}mm/3h, Böen {max_boeen}km/h."
     meldungen = _update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
+    uv_v, tp_v, tmin_v = float(agrar.get("uv",0)), float(agrar.get("taupunkt",0)), float(agrar.get("temp_min",5))
+    dwd_gl = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["GLATTEIS","GLÄTTE","EISREGEN","SCHNEE"]) for x in dwd)
+    glatt = "ROT" if (dwd_gl or (t_akt<=0.5 and (max_1h>=0.2 or max_r3h>=0.4))) else ("GELB" if (tmin_v<=0.5 and (max_saett>=70 or abs(t_akt-tp_v)<=1.5 or front_6h>=0.3)) else "GRUEN")
+    gl_txt = "Akute Glatteis-/Eisregengefahr" if glatt=="ROT" else ("Reif- & Überfrierungsglätte möglich" if glatt=="GELB" else "Kein Glatteisrisiko")
+    uv_l = ("Extrem (11+)","ROT") if uv_v>=11 else (("Sehr hoch (8-10)","ROT") if uv_v>=8 else (("Hoch (6-7)","GELB") if uv_v>=6 else (("Mäßig (3-5)","GELB") if uv_v>=3 else ("Niedrig (0-2)","GRUEN"))))
+    wb_p = (2 if trock_d>=10 else (1 if trock_d>=5 else 0)) + (2 if max_saett<=25 else (1 if max_saett<=40 else 0)) + (1 if t_akt>=27 else 0) + (1 if max_boeen>=35 else 0)
+    wb_l = ("Stufe 5 · Sehr hoch","ROT") if wb_p>=5 else (("Stufe 4 · Hoch","ROT") if wb_p>=4 else (("Stufe 3 · Mittel","GELB") if wb_p>=3 else (("Stufe 2 · Gering","GELB") if wb_p>=2 else ("Stufe 1 · Sehr gering","GRUEN"))))
+    hitze = "ROT" if t_akt>=34 else ("GELB" if t_akt>=30 else "GRUEN")
+    frost_sp = "ROT" if tmin_v<=-2.0 else ("GELB" if tmin_v<=1.0 else "GRUEN")
+    if glatt=="ROT" or wb_l[1]=="ROT" or hitze=="ROT": ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
+    elif (glatt=="GELB" or wb_l[1]=="GELB" or hitze=="GELB" or frost_sp=="GELB") and ampel=="GRUEN": ampel, titel = "GELB", "KI-VORALARM / AUFMERKSAMKEIT"
+    h_txt = "Hitzewarnung" if hitze!="GRUEN" else "Normal"
+    f_txt = "Frostgefahr" if frost_sp!="GRUEN" else "Kein Frost"
+    gefahren_check = {"glatteis": {"stufe": glatt, "text": gl_txt}, "uv": {"stufe": uv_l[1], "text": f"UV {uv_v} · {uv_l[0]}"}, "waldbrand": {"stufe": wb_l[1], "text": f"{wb_l[0]} ({trock_d}d trocken, Boden {max_saett}%)"}, "hitze": {"stufe": hitze, "text": f"{t_akt}°C · {h_txt}"}, "spaetfrost": {"stufe": frost_sp, "text": f"Min {tmin_v}°C · {f_txt}"}}
     status = {
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
-        "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "forecast_5d": forecast_5d, "chart_24h": chart_24h,
+        "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "chart_24h": chart_24h,
         "gefahren_index": {"regen_prozent": max_risiko, "sturm_prozent": min(100, round((max_boeen/95)*100)), "hagel_prozent": 65 if max_cape>=1500 else (35 if max_cape>=800 else 0), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100))},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": _get_tg_invite(cfg_entry)
@@ -212,15 +226,17 @@ def _update_meldungen(ampel, titel, begr, werte):
     mf = "/config/.storage/unwetter_ki_meldungen.json"
     try: liste = json.load(open(mf))
     except Exception: liste = []
-    now = time.time()
-    if ampel != "GRUEN" and (not liste or liste[0].get("begr") != begr or now - liste[0].get("ts", 0) > 3600):
-        liste.insert(0, {"ts": now, "zeit": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "ampel": ampel, "titel": titel, "begr": begr, "werte": werte})
+    b, r1, r3, bo, f6 = werte.get("boden_pct",0), werte.get("regen_1h",0), werte.get("regen_3h",0), werte.get("boeen",0), werte.get("front_6h",0)
+    b_txt = f"Der Boden ist zu {b}% gesättigt – er ist randvoll und nimmt kaum noch Wasser auf." if b>=80 else (f"Der Boden ist zu {b}% gesättigt und nimmt Regen noch gut auf." if b>22 else f"Der Boden ist stark ausgetrocknet ({b}%) und verkrustet – Starkregen läuft oberflächlich ab.")
+    r_txt = f"Es fallen {r1} mm/h ({r3} mm in 3h) mit Nachschub von {f6} mm/6h – Gefahr von Hangabfluss und vollen Gräben." if (r1>=10 or r3>=15 or f6>=10) else f"Niederschlag bleibt mit {r1} mm/h (3h: {r3} mm, Front 6h: {f6} mm) unkritisch."
+    w_txt = f"Starke Böen bis {bo} km/h – lose Gegenstände sichern, keine Feldarbeit mit Spritze." if bo>=60 else (f"Spürbarer Wind ({bo} km/h) – für Gebäude harmlos, zum Spritzen auf dem Feld aber zu windig." if bo>15 else f"Ruhiger Wind ({bo} km/h) – ideale Bedingungen draußen.")
+    klartext = f"{begr} {b_txt} {r_txt} {w_txt}"
+    if not liste or liste[0].get("begr") != begr or liste[0].get("ampel") != ampel:
+        liste.insert(0, {"ts": time.time(), "zeit": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "ampel": ampel, "titel": titel, "begr": begr, "klartext": klartext, "werte": werte})
         liste = liste[:60]
         try: json.dump(liste, open(mf, "w"), ensure_ascii=False)
         except Exception: pass
-    akt = [m for m in liste if now - m.get("ts", 0) <= 43200]
-    alt = [m for m in liste if now - m.get("ts", 0) > 43200]
-    return {"aktuell": akt, "archiv": alt}
+    return {"aktuell": liste[:1], "archiv": liste[1:]}
 
 def _get_tg_invite(cfg):
     tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
