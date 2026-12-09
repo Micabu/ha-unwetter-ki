@@ -19,7 +19,7 @@ Damit niemand durch unnötige Fehlalarme abgestumpft wird, unterscheidet die KI 
   - *Sturm & Orkan:* Wird ausgelöst, sobald schwere Sturmböen ab **85 km/h** erwartet werden.
 
 ## 4. Transparenz & Meldungs-Archiv
-Jede einzelne Entscheidung schreibt die KI in einfachen, für jeden verständlichen Sätzen direkt auf die Startseite der App (*„Aktuelle KI-Entscheidung & Meldungen“*). Dort steht genau, **wann** die Entscheidung getroffen wurde und **welche Messwerte** dazu geführt haben. Nach **12 Stunden** wandern abgelaufene Meldungen automatisch in das **Archiv („Alte Meldungen“)**, wo man sie jederzeit wieder nachlesen kann.
+Jede einzelne Entscheidung schreibt die KI in einfachen, für jeden verständlichen Sätzen direkt auf die Startseite der App (*„Aktuelle KI-Entscheidung & Meldungen“*). Dort steht genau, **wann** die Entscheidung getroffen wurde und **welche Messwerte** dazu geführt haben. Sobald eine neue Entscheidung vorliegt, wandert die vorherige Meldung sofort in das **Archiv („Alte Meldungen“)**, wo man sie jederzeit wieder nachlesen kann.
 
 ## 5. Schritt-für-Schritt-Anleitung: Telegram-Alarm einrichten (auch für Einsteiger)
 Damit Ihr Handy Sie auch dann zuverlässig weckt, wenn der Bildschirm ausgeschaltet ist oder das Handy in der Tasche liegt, nutzt der Unwetter-Wächter den kostenlosen Nachrichtendienst **Telegram**:
