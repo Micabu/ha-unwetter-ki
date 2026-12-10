@@ -1,6 +1,7 @@
 import json
 from homeassistant.components.number import NumberEntity
 from .const import DOMAIN, CONF_ORT
+from .helpers import _atomic_json_write
 
 REGLER = [
     ("boden_schwelle", "Kritische Bodensättigung (zu nass)", 50, 98, 1, "%", "mdi:water-percent"),
@@ -12,6 +13,10 @@ REGLER = [
     ("sturm_alarm", "Sturm-Alarm Böen (Rot)", 65, 130, 5, "km/h", "mdi:windsock"),
     ("spritz_wind", "Spritz-Ampel Wind-Limit (Acker)", 8, 25, 1, "km/h", "mdi:spray"),
     ("empfindlichkeit", "KI-Empfindlichkeit", 10, 100, 5, "%", "mdi:brain"),
+    # NEU: Die Modell-Gewichte
+    ("gewicht_icon", "Gewichtung ICON-D2 (%)", 0, 100, 5, "%", "mdi:weather-partly-rainy"),
+    ("gewicht_ecmwf", "Gewichtung ECMWF (%)", 0, 100, 5, "%", "mdi:weather-cloudy"),
+    ("gewicht_gfs", "Gewichtung GFS (%)", 0, 100, 5, "%", "mdi:earth"),
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -28,11 +33,12 @@ class UnwetterKiNumber(NumberEntity):
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": f"Unwetter-KI ({entry.data[CONF_ORT]})", "manufacturer": "Micabu KI"}
 
     @property
-    def native_value(self): return self._settings[self._key]
+    def native_value(self): 
+        return self._settings.get(self._key, 50.0)
 
     async def async_set_native_value(self, value: float):
         self._settings[self._key] = value
-        try: json.dump(self._settings, open("/config/.storage/unwetter_ki_settings.json", "w"))
-        except Exception: pass
+        # Blockierungsfreies Speichern über den Helper
+        await self.hass.async_add_executor_job(_atomic_json_write, "/config/.storage/unwetter_ki_settings.json", self._settings)
         self.async_write_ha_state()
         await self._coord.async_request_refresh()
