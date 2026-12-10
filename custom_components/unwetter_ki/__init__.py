@@ -1,4 +1,4 @@
-import logging, base64, json
+import logging, base64, json, time
 from datetime import datetime, timedelta
 import requests, pandas as pd
 from homeassistant.core import HomeAssistant
@@ -6,6 +6,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
 from . import ki_modell
+from .helpers import sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "number", "select", "button"]
@@ -14,11 +15,18 @@ def _wind_dir(deg):
     dirs = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
     return dirs[int((deg + 11.25) / 22.5) % 16]
 
+def _read_settings_file():
+    import json
+    try:
+        with open("/config/.storage/unwetter_ki_settings.json", "r") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
     settings = {"boden_schwelle": 80.0, "boden_trocken": 22.0, "regen_hinweis": 10.0, "regen_1h_alarm": 20.0, "regen_alarm": 28.0, "sturm_hinweis": 60.0, "sturm_alarm": 85.0, "spritz_wind": 15.0, "empfindlichkeit": 50.0, "strategie": "KI-Gewichtet", "auto_ki": "Aktiv (Guardrails)", "design": "Dunkel"}
-    try: settings.update(json.load(open("/config/.storage/unwetter_ki_settings.json")))
-    except Exception: pass
+    settings.update(await hass.async_add_executor_job(_read_settings_file))
     async def async_update_data():
         try:
             return await hass.async_add_executor_job(_berechne_ki_daten, entry.data, settings)
@@ -39,7 +47,7 @@ def _berechne_ki_daten(cfg_entry, settings):
     url_dwd = f"https://api.brightsky.dev/alerts?lat={lat}&lon={lon}"
 
     orte_erg, chart_24h, mod_detail, forecast_5d = {}, {"labels": [], "regen": {}, "boden": {}}, {"icon_d2": 0.0, "ecmwf_ifs025": 0.0, "gfs_seamless": 0.0}, []
-    max_risiko, max_r3h, max_saett, max_trend, max_dauer, max_boeen, max_cape = 0.0, 0.0, 0, 0, 0, 0.0, 0.0
+    max_risiko, max_r3h, max_saett, max_trend, max_dauer, max_boeen, max_cape, max_eps_prob = 0.0, 0.0, 0, 0, 0, 0.0, 0.0, 0
     agrar = {"temp": 0.0, "temp_min": 0.0, "uv": 0.0, "wind_kmh": 0.0, "wind_dir": "W", "verdunstung": 0.0, "taupunkt": 0.0, "frost": False, "spritzwetter": "Gut"}
 
     for name, (plat, plon) in punkte.items():
@@ -55,6 +63,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         w_spd, w_dir, w_gst, cape, uv, et0 = col("wind_speed_10m"), col("wind_direction_10m"), col("wind_gusts_10m"), col("cape"), col("uv_index"), col("et0_fao_evapotranspiration")
 
         m_res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 5, "models": "icon_d2,ecmwf_ifs025,gfs_seamless", "hourly": "precipitation", "timezone": "Europe/Berlin"}, timeout=15).json().get("hourly", {})
+        eps_res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 5, "models": "icon_d2_eps", "hourly": "precipitation", "timezone": "Europe/Berlin"}, timeout=15).json().get("hourly", {})
         p_icon = pd.to_numeric(pd.Series(m_res.get("precipitation_icon_d2", p)), errors="coerce").ffill().bfill().fillna(0)
         p_ecmwf = pd.to_numeric(pd.Series(m_res.get("precipitation_ecmwf_ifs025", p)), errors="coerce").ffill().bfill().fillna(0)
         p_gfs = pd.to_numeric(pd.Series(m_res.get("precipitation_gfs_seamless", p)), errors="coerce").ffill().bfill().fillna(0)
@@ -68,6 +77,15 @@ def _berechne_ki_daten(cfg_entry, settings):
         saett = min(100, max(0, round((float(b1.iloc[idx_now]) / 0.42) * 100)))
         trend = saett - min(100, max(0, round((float(b1.iloc[max(0, idx_now-3)]) / 0.42) * 100)))
         m_werte = {"icon_d2": round(float(p_icon.iloc[idx_now:idx_now+3].sum()), 1), "ecmwf_ifs025": round(float(p_ecmwf.iloc[idx_now:idx_now+3].sum()), 1), "gfs_seamless": round(float(p_gfs.iloc[idx_now:idx_now+3].sum()), 1)}
+        eps_m = [k for k in eps_res.keys() if k.startswith("precipitation_member")]
+        eps_prob = 0
+        if eps_m and idx_now < len(t):
+            r_3h_eps = []
+            for m in eps_m:
+                p_m = pd.to_numeric(pd.Series(eps_res[m]), errors="coerce").fillna(0)
+                r_3h_eps.append(float(p_m.iloc[idx_now:idx_now+3].sum()))
+            eps_prob = round((sum(1 for x in r_3h_eps if x >= 0.5) / len(eps_m)) * 100)
+            max_eps_prob = max(max_eps_prob, eps_prob)
 
         chart_24h["regen"][name] = [round(float(x), 1) for x in p.iloc[max(0, idx_now-11):idx_now+13]]
         chart_24h["boden"][name] = [min(100, max(0, round((float(x)/0.42)*100))) for x in b1.iloc[max(0, idx_now-11):idx_now+13]]
@@ -149,7 +167,7 @@ def _berechne_ki_daten(cfg_entry, settings):
     elif gelb and dwd: begr = f"Amtliche DWD-Warnung aktiv: {dwd[0]['headline']}"
     elif gelb: begr = f"Beobachtung: Erhöhte Werte (Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h). KI überwacht Frontenverlauf."
     else: begr = f"Alles im grünen Bereich: Boden bei {max_saett}% (aufnahmefähig), Regen {max_r3h}mm/3h, Böen {max_boeen}km/h."
-    meldungen = _update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
+    meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
     uv_v, tp_v, tmin_v = float(agrar.get("uv",0)), float(agrar.get("taupunkt",0)), float(agrar.get("temp_min",5))
     dwd_gl = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["GLATTEIS","GLÄTTE","EISREGEN","SCHNEE"]) for x in dwd)
     glatt = "ROT" if (dwd_gl or (t_akt<=0.5 and (max_1h>=0.2 or max_r3h>=0.4))) else ("GELB" if (tmin_v<=0.5 and (max_saett>=70 or abs(t_akt-tp_v)<=1.5 or front_6h>=0.3)) else "GRUEN")
@@ -165,89 +183,18 @@ def _berechne_ki_daten(cfg_entry, settings):
     f_txt = "Frostgefahr" if frost_sp!="GRUEN" else "Kein Frost"
     gefahren_check = {"glatteis": {"stufe": glatt, "text": gl_txt}, "uv": {"stufe": uv_l[1], "text": f"UV {uv_v} · {uv_l[0]}"}, "waldbrand": {"stufe": wb_l[1], "text": f"{wb_l[0]} ({trock_d}d trocken, Boden {max_saett}%)"}, "hitze": {"stufe": hitze, "text": f"{t_akt}°C · {h_txt}"}, "spaetfrost": {"stufe": frost_sp, "text": f"Min {tmin_v}°C · {f_txt}"}}
     mod_hits = sum(1 for v in mod_detail.values() if v >= 0.2)
-    ki_regen_prob = min(100, round((float(agrar.get("regen_prob_3h", 0)) * 0.6) + ((mod_hits / 3.0) * 100 * 0.4)))
+    ki_regen_prob = max(max_eps_prob, min(100, round((float(agrar.get("regen_prob_3h", 0)) * 0.4) + ((mod_hits / 3.0) * 100 * 0.6))))
     if max_r3h >= 0.3 and ki_regen_prob < 65: ki_regen_prob = 75
     status = {
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "chart_24h": chart_24h,
-        "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "regen_prozent": max_risiko, "sturm_prozent": min(100, round((max_boeen/95)*100)), "hagel_prozent": 65 if max_cape>=1500 else (35 if max_cape>=800 else 0), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100))},
+        "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": min(100, round((max_boeen/95)*100)), "hagel_prozent": 65 if max_cape>=1500 else (35 if max_cape>=800 else 0), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100))},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
-        "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": _get_tg_invite(cfg_entry)
+        "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry)
     }
-    _github_upload(cfg_entry, status)
-    _alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
+    github_upload(cfg_entry, status)
+    alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
+    _atomic_json_write("/config/.storage/unwetter_ki_heartbeat.json", {"last_run": time.time()})
     return status
-def _sende_telegram(cfg, text):
-    tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
-    if tok and cid:
-        try:
-            requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", json={"chat_id": cid, "text": text, "parse_mode": "HTML"}, timeout=10)
-        except Exception: pass
-
-def _github_upload(cfg_entry, status):
-    repo, token = cfg_entry.get(CONF_GITHUB_REPO), cfg_entry.get(CONF_GITHUB_TOKEN)
-    if repo and token:
-        try:
-            api = f"https://api.github.com/repos/{repo}/contents/status.json"
-            hdr = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
-            sha = requests.get(api, headers=hdr, timeout=10).json().get("sha")
-            payload = {"message": "KI Update", "content": base64.b64encode(json.dumps(status, ensure_ascii=False, indent=2).encode("utf-8")).decode("utf-8")}
-            if sha: payload["sha"] = sha
-            requests.put(api, headers=hdr, json=payload, timeout=10)
-        except Exception: pass
-
-def _alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
-    import time
-    st_f = "/config/.storage/unwetter_ki_alarm.json"
-    try: st = json.load(open(st_f))
-    except Exception: st = {"last_ts": 0, "active": False, "r3h": 0, "typ": ""}
-    now = time.time()
-    if ampel == "ROT":
-        eskalation = (typ == "FLUT" and st.get("typ") != "FLUT") or (r3h >= st.get("r3h", 0) + 5.0)
-        if not st.get("active") or (now - st.get("last_ts", 0) > 3600) or eskalation:
-            titel_map = {"FLUT": "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM", "HAGEL": "🧊🚨 <b>HAGEL- & GEWITTER-ALARM", "STURM": "💨🚨 <b>STURM- & ORKAN-ALARM"}
-            hdr = titel_map.get(typ, "🚨 <b>UNWETTER-ALARM")
-            _sende_telegram(cfg, f"{hdr} ({cfg[CONF_ORT]})</b>\n{begr}\n{mod_txt}")
-            time.sleep(6)
-            if typ == "FLUT":
-                _sende_telegram(cfg, f"⚠️ <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!")
-            elif typ == "HAGEL":
-                _sende_telegram(cfg, "⚠️ <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!")
-            elif typ == "STURM":
-                _sende_telegram(cfg, f"⚠️ <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")
-            time.sleep(6)
-            _sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!")
-            json.dump({"last_ts": now, "active": True, "r3h": r3h, "typ": typ}, open(st_f, "w"))
-    elif st.get("active"):
-        _sende_telegram(cfg, f"✅ <b>ENTWARNUNG ({cfg[CONF_ORT]}):</b> Akute Unwettergefahr ist vorüber.")
-        json.dump({"last_ts": 0, "active": False, "r3h": 0, "typ": ""}, open(st_f, "w"))
-
-def _update_meldungen(ampel, titel, begr, werte):
-    import time
-    mf = "/config/.storage/unwetter_ki_meldungen.json"
-    try: liste = json.load(open(mf))
-    except Exception: liste = []
-    b, r1, r3, bo, f6 = werte.get("boden_pct",0), werte.get("regen_1h",0), werte.get("regen_3h",0), werte.get("boeen",0), werte.get("front_6h",0)
-    b_txt = f"Der Boden ist zu {b}% gesättigt – er ist randvoll und nimmt kaum noch Wasser auf." if b>=80 else (f"Der Boden ist zu {b}% gesättigt und nimmt Regen noch gut auf." if b>22 else f"Der Boden ist stark ausgetrocknet ({b}%) und verkrustet – Starkregen läuft oberflächlich ab.")
-    r_txt = f"Es fallen {r1} mm/h ({r3} mm in 3h) mit Nachschub von {f6} mm/6h – Gefahr von Hangabfluss und vollen Gräben." if (r1>=10 or r3>=15 or f6>=10) else f"Niederschlag bleibt mit {r1} mm/h (3h: {r3} mm, Front 6h: {f6} mm) unkritisch."
-    w_txt = f"Starke Böen bis {bo} km/h – lose Gegenstände sichern, keine Feldarbeit mit Spritze." if bo>=60 else (f"Spürbarer Wind ({bo} km/h) – für Gebäude harmlos, zum Spritzen auf dem Feld aber zu windig." if bo>15 else f"Ruhiger Wind ({bo} km/h) – ideale Bedingungen draußen.")
-    klartext = f"{begr} {b_txt} {r_txt} {w_txt}"
-    b_alt = (liste[0].get("werte") or {}).get("boden_pct", 0) if liste else 0
-    stufe = lambda x: 2 if x >= 80 else (0 if x <= 22 else 1)
-    if not liste or liste[0].get("begr") != begr or liste[0].get("ampel") != ampel or stufe(b) != stufe(b_alt):
-        liste.insert(0, {"ts": time.time(), "zeit": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "ampel": ampel, "titel": titel, "begr": begr, "klartext": klartext, "werte": werte})
-        liste = liste[:60]
-        try: json.dump(liste, open(mf, "w"), ensure_ascii=False)
-        except Exception: pass
-    return {"aktuell": liste[:1], "archiv": liste[1:]}
-
-def _get_tg_invite(cfg):
-    tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
-    if tok and cid and str(cid).startswith("-"):
-        try:
-            r = requests.post("https://" + "api.tele" + "gram.org/bot" + str(tok) + "/getChat", json={"chat_id": cid}, timeout=8).json()
-            return r.get("result", {}).get("invite_link", "")
-        except Exception: pass
-    return ""
