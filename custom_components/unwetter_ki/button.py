@@ -1,8 +1,9 @@
-import subprocess
-import importlib
+import subprocess, importlib, functools
 from homeassistant.components.button import ButtonEntity
+from homeassistant.components import persistent_notification
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON
-from . import _sende_telegram, trainer, ki_modell
+from .helpers import sende_telegram
+from . import trainer, ki_modell
 
 BUTTONS = [
     ("jetzt_pruefen", "Jetzt KI-Abfrage starten", "mdi:refresh"),
@@ -29,7 +30,7 @@ class UnwetterKiButton(ButtonEntity):
         if self._key == "jetzt_pruefen":
             await self._coord.async_request_refresh()
         elif self._key == "telegram_test":
-            await self.hass.async_add_executor_job(_sende_telegram, d, f"✅ <b>Test-Alarm ({d[CONF_ORT]})</b>\nDein Unwetter-KI Wächter ist aktiv!")
+            await self.hass.async_add_executor_job(sende_telegram, d, f"✅ <b>Test-Alarm ({d[CONF_ORT]})</b>\nDein Unwetter-KI Wächter ist aktiv!")
         elif self._key == "vorfall_melden":
             await self.hass.async_add_executor_job(trainer.melde_kritischen_tag)
             await self.hass.async_add_executor_job(trainer.trainiere_modell_neu, d[CONF_LAT], d[CONF_LON])
@@ -40,5 +41,20 @@ class UnwetterKiButton(ButtonEntity):
             importlib.reload(ki_modell)
             await self._coord.async_request_refresh()
         elif self._key == "github_update":
-            await self.hass.async_add_executor_job(subprocess.run, ["git", "-C", "/homeassistant/ha-unwetter-ki", "pull"], False)
-            await self.hass.async_add_executor_job(subprocess.run, ["cp", "-r", "/homeassistant/ha-unwetter-ki/custom_components/unwetter_ki", "/config/custom_components/"], False)
+            cmd = functools.partial(subprocess.run, ["/config/suenzhausen_ki/venv/bin/python", "/config/release_update.py"], capture_output=True, text=True)
+            res = await self.hass.async_add_executor_job(cmd)
+            
+            if res.returncode == 0:
+                persistent_notification.async_create(
+                    self.hass,
+                    message=f"Update erfolgreich! Version {res.stdout.strip()} auf GitHub veröffentlicht.", 
+                    title="Unwetter-KI Update", 
+                    notification_id="unwetter_update_ok"
+                )
+            else:
+                persistent_notification.async_create(
+                    self.hass,
+                    message=f"Fehler beim Update:\n{res.stderr}", 
+                    title="Update fehlgeschlagen", 
+                    notification_id="unwetter_update_err"
+                )
