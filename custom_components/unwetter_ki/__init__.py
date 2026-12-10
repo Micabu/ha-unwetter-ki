@@ -9,7 +9,7 @@ from . import ki_modell
 from .helpers import sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = ["sensor", "number", "select", "button"]
+PLATFORMS = ["sensor", "number", "select", "button", "switch"]
 
 def _wind_dir(deg):
     dirs = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
@@ -108,13 +108,13 @@ def _berechne_ki_daten(cfg_entry, settings):
                 s_i, e_i = idx_now + day_i*24, idx_now + (day_i+1)*24
                 if e_i <= len(t):
                     r_ic, r_ec, r_gf = float(p_icon.iloc[s_i:e_i].sum()), float(p_ecmwf.iloc[s_i:e_i].sum()), float(p_gfs.iloc[s_i:e_i].sum())
-                    r_ki = round(0.45*r_ec + 0.35*r_ic + 0.20*r_gf, 1)
+                    r_ki = round((settings.get("gewicht_ecmwf",45)/100)*r_ec + (settings.get("gewicht_icon",35)/100)*r_ic + (settings.get("gewicht_gfs",20)/100)*r_gf, 1)
                     diff = max(r_ic, r_ec, r_gf) - min(r_ic, r_ec, r_gf)
                     konf = "Hoch" if diff < 4.0 else ("Mittel" if diff < 10.0 else "Unsicher")
                     forecast_5d.append({"tag": t[s_i].strftime("%a %d.%m."), "t_min": round(float(temp.iloc[s_i:e_i].min()), 1), "t_max": round(float(temp.iloc[s_i:e_i].max()), 1), "regen_ki": r_ki, "konfidenz": konf, "boeen": round(float(w_gst.iloc[s_i:e_i].max()), 0), "wind_max": round(float(w_spd.iloc[s_i:e_i].max()), 0), "uv_max": round(float(uv.iloc[s_i:e_i].max()), 1), "verdunstung": round(float(et0.iloc[s_i:e_i].sum()), 1), "boden_prozent": min(100, max(0, round((float(b1.iloc[s_i:e_i].mean())/0.42)*100)))})
 
         vals = list(m_werte.values())
-        r3h = max(vals) if "Vorsichtig" in settings["strategie"] else (sorted(vals)[1] if "Konservativ" in settings["strategie"] else round(0.5*m_werte["icon_d2"]+0.35*m_werte["ecmwf_ifs025"]+0.15*m_werte["gfs_seamless"], 1))
+        r3h = max(vals) if "Vorsichtig" in settings["strategie"] else (sorted(vals)[1] if "Konservativ" in settings["strategie"] else round((settings.get("gewicht_icon",45)/100)*m_werte["icon_d2"] + (settings.get("gewicht_ecmwf",35)/100)*m_werte["ecmwf_ifs025"] + (settings.get("gewicht_gfs",20)/100)*m_werte["gfs_seamless"], 1))
         sc = ki_modell.score([r3h/3.0, r3h, float(p.iloc[max(0, idx_now-48):idx_now].sum()), float(b1.iloc[idx_now]), float(b2.iloc[idx_now])])
         risiko = min(100.0, round((sc[1] if isinstance(sc, list) else float(sc)) * 100 * (settings["empfindlichkeit"]/50.0), 1))
         boeen, c_max = float(w_gst[idx_now:idx_now+3].max()), float(cape.iloc[idx_now:idx_now+3].max())
