@@ -1,7 +1,7 @@
 {
     "domain": "unwetter_ki",
     "name": "Unwetter- & Flut-KI W\u00e4chter",
-    "version": "1.5.3",
+    "version": "1.5.4",
     "documentation": "https://github.com",
     "requirements": [
         "requests",
