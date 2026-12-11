@@ -275,6 +275,10 @@ def _berechne_ki_daten(cfg_entry, settings):
     press_drop = press_3h_ago - l_press
     radar_ok = locals().get('radar_ok', False)
 
+    # Sicherstellen, dass test_hinweis immer existiert
+    if 'test_hinweis' not in locals():
+        test_hinweis = ''
+
     status = {
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
