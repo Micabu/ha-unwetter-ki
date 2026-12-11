@@ -50,7 +50,7 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
         # Fix: last_ping_ts verhindert 3-fach-Ping bei HA-Neustart
         if not st.get("active") or (now - st.get("last_ts", 0) > 3600) or eskalation:
             if now - st.get("last_ping_ts", 0) > 3600:
-                titel_map = {"FLUT": "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM", "HAGEL": "🧊🚨 <b>HAGEL- & GEWITTER-ALARM", "STURM": "💨🚨 <b>STURM- & ORKAN-ALARM"}
+                titel_map = {"FLUT": "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM", "HAGEL": "🧊🚨 <b>HAGEL- & GEWITTER-ALARM", "STURM": "💨🚨 <b>STURM- & ORKAN-ALARM", "TEST": "🧪🚨 <b>TEST-ALARM / PROBEBETRIEB"}
                 hdr = titel_map.get(typ, "🚨 <b>UNWETTER-ALARM")
                 sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n{mod_txt}")
                 
