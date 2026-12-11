@@ -7,7 +7,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
 from . import ki_modell
-from .sensor import UnwetterKiLernLogSensor
 from .helpers import sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write
 
 _LOGGER = logging.getLogger(__name__)
@@ -39,8 +38,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
     hass.data[DOMAIN][entry.entry_id] = {"coordinator": coordinator, "settings": settings}
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    hass.data[DOMAIN][entry.entry_id]['lern_log'] = UnwetterKiLernLogSensor(entry)
-    await hass.helpers.entity_component.async_add_entities([hass.data[DOMAIN][entry.entry_id]['lern_log']])
     return True
 
 def _get_radar_rain_rate(lat, lon):
@@ -278,9 +275,24 @@ def _berechne_ki_daten(cfg_entry, settings):
     press_drop = press_3h_ago - l_press
     radar_ok = locals().get('radar_ok', False)
 
-    # Sicherstellen, dass test_hinweis immer existiert
-    if 'test_hinweis' not in locals():
-        test_hinweis = ''
+    # --- TEST-HINWEIS BERECHNEN ---
+    jetzt = datetime.now()
+    test_tag = int(settings.get("test_tag", 1))
+    test_monat = int(settings.get("test_monat", 1))
+    heute_str = jetzt.strftime("%d.%m.%Y")
+    test_aktiv = settings.get("test_alarm_aktiv", True)
+    test_hinweis = ""
+    
+    if test_aktiv:
+        try:
+            test_datum = datetime(jetzt.year, test_monat, test_tag)
+            if test_datum < jetzt.replace(hour=0, minute=0, second=0, microsecond=0):
+                test_datum = datetime(jetzt.year + 1, test_monat, test_tag)
+            delta_tage = (test_datum - jetzt.replace(hour=0, minute=0, second=0, microsecond=0)).days
+            if 0 < delta_tage <= 10:
+                test_hinweis = f"🧪 Hinweis: In {delta_tage} Tag(en) (am {test_datum.strftime('%d.%m.')}) wird der jährliche Test-Alarm ausgelöst."
+        except ValueError:
+            pass
 
     status = {
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
@@ -304,22 +316,6 @@ def _berechne_ki_daten(cfg_entry, settings):
     test_monat = int(settings.get("test_monat", 1))
     heute_str = jetzt.strftime("%d.%m.%Y")
     
-    test_aktiv = settings.get("test_alarm_aktiv", True)
-    test_hinweis = ""
-    
-    if test_aktiv:
-        # Berechne, ob der Testtag in den nächsten 10 Tagen liegt
-        try:
-            test_datum = datetime(jetzt.year, test_monat, test_tag)
-            if test_datum < jetzt.replace(hour=0, minute=0, second=0, microsecond=0):
-                test_datum = datetime(jetzt.year + 1, test_monat, test_tag)
-            
-            delta_tage = (test_datum - jetzt.replace(hour=0, minute=0, second=0, microsecond=0)).days
-            if 0 < delta_tage <= 10:
-                test_hinweis = f"🧪 Hinweis: In {delta_tage} Tag(en) (am {test_datum.strftime('%d.%m.')}) wird der jährliche Test-Alarm ausgelöst."
-        except ValueError:
-            pass # Falls ein ungültiges Datum (z.B. 31.02.) eingegeben wurde
-
     if test_aktiv and jetzt.day == test_tag and jetzt.month == test_monat:
         if settings.get("letzter_test_alarm") != heute_str:
             # Wir rufen den Alarm-Manager direkt auf
@@ -332,3 +328,4 @@ def _berechne_ki_daten(cfg_entry, settings):
             _LOGGER.warning(f"Jährlicher Test-Alarm für {heute_str} wurde ausgelöst!")
 
     return status
+    
