@@ -58,6 +58,7 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
                 elif typ == "HAGEL": sende_telegram(cfg, "⚠️  <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!")
                 elif typ == "STURM": sende_telegram(cfg, f"⚠️  <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")
                 
+                time.sleep(10)
                 sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!")
                 st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ})
                 _atomic_json_write(st_f, st)
