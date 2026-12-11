@@ -17,6 +17,9 @@ REGLER = [
     ("gewicht_icon", "Gewichtung ICON-D2 (%)", 0, 100, 5, "%", "mdi:weather-partly-rainy"),
     ("gewicht_ecmwf", "Gewichtung ECMWF (%)", 0, 100, 5, "%", "mdi:weather-cloudy"),
     ("gewicht_gfs", "Gewichtung GFS (%)", 0, 100, 5, "%", "mdi:earth"),
+    # NEU: Jährlicher Testalarm (Datum)
+    ("test_tag", "Testalarm: Tag (1-31)", 1, 31, 1, "", "mdi:calendar-today"),
+    ("test_monat", "Testalarm: Monat (1-12)", 1, 12, 1, "", "mdi:calendar-month"),
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -34,7 +37,9 @@ class UnwetterKiNumber(NumberEntity):
 
     @property
     def native_value(self): 
-        return self._settings.get(self._key, 50.0)
+        # Standardwert 1 für Datum, 50 für die anderen Regler
+        default = 1.0 if self._key in ["test_tag", "test_monat"] else 50.0
+        return self._settings.get(self._key, default)
 
     async def async_set_native_value(self, value: float):
         self._settings[self._key] = value
