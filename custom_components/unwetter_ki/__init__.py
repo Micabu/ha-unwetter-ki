@@ -284,9 +284,44 @@ def _berechne_ki_daten(cfg_entry, settings):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station_status": {"radar": radar_ok, "weihstephan": l_temp is not None, "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())}
+        "station_status": {"radar": radar_ok, "weihstephan": l_temp is not None, "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
+        "test_hinweis": test_hinweis
     }
     github_upload(cfg_entry, status)
     alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
     _atomic_json_write("/config/.storage/unwetter_ki_heartbeat.json", {"last_run": time.time()})
+
+    # --- JÄHRLICHER TEST-ALARM (basierend auf Tag & Monat) ---
+    jetzt = datetime.now()
+    test_tag = int(settings.get("test_tag", 1))
+    test_monat = int(settings.get("test_monat", 1))
+    heute_str = jetzt.strftime("%d.%m.%Y")
+    
+    test_aktiv = settings.get("test_alarm_aktiv", True)
+    test_hinweis = ""
+    
+    if test_aktiv:
+        # Berechne, ob der Testtag in den nächsten 10 Tagen liegt
+        try:
+            test_datum = datetime(jetzt.year, test_monat, test_tag)
+            if test_datum < jetzt.replace(hour=0, minute=0, second=0, microsecond=0):
+                test_datum = datetime(jetzt.year + 1, test_monat, test_tag)
+            
+            delta_tage = (test_datum - jetzt.replace(hour=0, minute=0, second=0, microsecond=0)).days
+            if 0 < delta_tage <= 10:
+                test_hinweis = f"🧪 Hinweis: In {delta_tage} Tag(en) (am {test_datum.strftime('%d.%m.')}) wird der jährliche Test-Alarm ausgelöst."
+        except ValueError:
+            pass # Falls ein ungültiges Datum (z.B. 31.02.) eingegeben wurde
+
+    if test_aktiv and jetzt.day == test_tag and jetzt.month == test_monat:
+        if settings.get("letzter_test_alarm") != heute_str:
+            # Wir rufen den Alarm-Manager direkt auf
+            alarm_manager(cfg_entry, "ROT", "TEST", 
+                          f"🧪 <b>JÄHRLICHER TEST-ALARM:</b> Dies ist ein automatischer Funktionstest des Unwetter-Wächters für den {heute_str}. Bitte keine Panik, alles funktioniert einwandfrei!", 
+                          "System-Test", 15.0, 50.0)
+            # Datum speichern, damit er nicht alle 10 Minuten erneut klingelt
+            settings["letzter_test_alarm"] = heute_str
+            _atomic_json_write("/config/.storage/unwetter_ki_settings.json", settings)
+            _LOGGER.warning(f"Jährlicher Test-Alarm für {heute_str} wurde ausgelöst!")
+
     return status
