@@ -2,7 +2,7 @@ import subprocess, importlib, functools
 from homeassistant.components.button import ButtonEntity
 from homeassistant.components import persistent_notification
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON
-from .helpers import sende_telegram
+from .helpers import sende_telegram, alarm_manager
 from . import trainer, ki_modell
 
 BUTTONS = [
@@ -11,6 +11,7 @@ BUTTONS = [
     ("vorfall_melden", "Vorfall melden: Heute kritisch", "mdi:alert-plus"),
     ("ki_trainieren", "KI mit neuen Daten neu trainieren", "mdi:brain"),
     ("github_update", "Update von GitHub einspielen", "mdi:cloud-download"),
+    ("alarm_test", "Manuellen Unwetter-Alarm auslösen (Test)", "mdi:alarm-light"),
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -40,6 +41,10 @@ class UnwetterKiButton(ButtonEntity):
             await self.hass.async_add_executor_job(trainer.trainiere_modell_neu, d[CONF_LAT], d[CONF_LON])
             importlib.reload(ki_modell)
             await self._coord.async_request_refresh()
+        elif self._key == "alarm_test":
+            # Wir rufen den Alarm-Manager auf, aber zwingen ihn zu einem ROT-Alarm
+            await self.hass.async_add_executor_job(alarm_manager, d, "ROT", "FLUT", "🧪 TEST-ALARM: Dies ist ein manueller Test des Unwetter-Wächters. Bitte keine Panik, alles funktioniert!", "Test-Modus", 15.0, 50.0)
+            persistent_notification.async_create(self.hass, "Manueller Test-Alarm wurde an alle Telegram-Nutzer gesendet.", title="Test-Alarm ausgelöst", notification_id="test_alarm")
         elif self._key == "github_update":
             cmd = functools.partial(subprocess.run, ["/config/suenzhausen_ki/venv/bin/python", "/config/release_update.py"], capture_output=True, text=True)
             res = await self.hass.async_add_executor_job(cmd)
