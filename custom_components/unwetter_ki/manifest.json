@@ -5,7 +5,10 @@
     "documentation": "https://github.com",
     "requirements": [
         "requests",
-        "pandas"
+        "pandas",
+        "h5py",
+        "numpy",
+        "pyproj"
     ],
     "codeowners": [
         "@Micabu"
