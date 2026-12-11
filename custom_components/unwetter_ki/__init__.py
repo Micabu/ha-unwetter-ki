@@ -244,8 +244,21 @@ def _berechne_ki_daten(cfg_entry, settings):
     wb_l = ("Stufe 5 · Sehr hoch","ROT") if wb_p>=5 else (("Stufe 4 · Hoch","ROT") if wb_p>=4 else (("Stufe 3 · Mittel","GELB") if wb_p>=3 else (("Stufe 2 · Gering","GELB") if wb_p>=2 else ("Stufe 1 · Sehr gering","GRUEN"))))
     hitze = "ROT" if t_akt>=34 else ("GELB" if t_akt>=30 else "GRUEN")
     frost_sp = "ROT" if tmin_v<=-2.0 else ("GELB" if tmin_v<=1.0 else "GRUEN")
-    if glatt=="ROT" or wb_l[1]=="ROT" or hitze=="ROT": ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
-    elif (glatt=="GELB" or wb_l[1]=="GELB" or hitze=="GELB" or frost_sp=="GELB") and ampel=="GRUEN": ampel, titel = "GELB", "KI-VORALARM / AUFMERKSAMKEIT"
+    if glatt=="ROT" or wb_l[1]=="ROT" or hitze=="ROT": 
+        ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
+    elif (glatt=="GELB" or wb_l[1]=="GELB" or hitze=="GELB" or frost_sp=="GELB") and ampel=="GRUEN": 
+        ampel, titel = "GELB", "KI-VORALARM / AUFMERKSAMKEIT"
+
+    # Text-Korrektur: Wenn die Ampel im Nachhinein auf Gelb/Rot gesetzt wurde, Text anpassen
+    if ampel != "GRUEN" and "Alles im grünen Bereich" in begr:
+        if frost_sp == "GELB":
+            begr = f"Frostwarnung: Tiefstwert bis {tmin_v}°C erwartet. Der Boden kann Niederschlag nicht mehr aufnehmen. Bitte empfindliche Pflanzen schützen."
+        elif glatt == "GELB":
+            begr = f"Glättegefahr: Temperaturen um {t_akt}°C bei feuchter Witterung. Bitte Vorsicht auf Straßen und Gehwegen."
+        elif hitze == "GELB":
+            begr = f"Hitzehinweis: Temperaturen bis {t_akt}°C. Bitte auf ausreichend Flüssigkeit achten."
+        else:
+            begr = f"Erhöhte Aufmerksamkeit: Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h."
     h_txt = "Hitzewarnung" if hitze!="GRUEN" else "Normal"
     f_txt = "Frostgefahr" if frost_sp!="GRUEN" else "Kein Frost"
     gefahren_check = {"glatteis": {"stufe": glatt, "text": gl_txt}, "uv": {"stufe": uv_l[1], "text": f"UV {uv_v} · {uv_l[0]}"}, "waldbrand": {"stufe": wb_l[1], "text": f"{wb_l[0]} ({trock_d}d trocken, Boden {max_saett}%)"}, "hitze": {"stufe": hitze, "text": f"{t_akt}°C · {h_txt}"}, "spaetfrost": {"stufe": frost_sp, "text": f"Min {tmin_v}°C · {f_txt}"}}
