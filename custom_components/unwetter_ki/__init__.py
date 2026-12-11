@@ -7,6 +7,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
 from . import ki_modell
+from .sensor import UnwetterKiLernLogSensor
 from .helpers import sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,6 +39,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
     hass.data[DOMAIN][entry.entry_id] = {"coordinator": coordinator, "settings": settings}
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    hass.data[DOMAIN][entry.entry_id]['lern_log'] = UnwetterKiLernLogSensor(entry)
+    await hass.helpers.entity_component.async_add_entities([hass.data[DOMAIN][entry.entry_id]['lern_log']])
     return True
 
 def _get_radar_rain_rate(lat, lon):
