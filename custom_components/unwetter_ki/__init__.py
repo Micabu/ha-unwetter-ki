@@ -1,6 +1,7 @@
-import logging, base64, json, time
+import logging, base64, json, time, tarfile, io, re
 from datetime import datetime, timedelta
 import requests, pandas as pd
+import numpy as np
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -39,6 +40,63 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
+def _get_radar_rain_rate(lat, lon):
+    import h5py
+    import re
+    from pyproj import Proj
+    url = "https://opendata.dwd.de/weather/radar/radolan/rw/"
+    try:
+        r = requests.get(url, timeout=15)
+        r.raise_for_status()
+        dateien = re.findall(r'href="([^"]+\.hdf5)"', r.text)
+        if not dateien:
+            return 0.0, False
+        dateien.sort(reverse=True)
+        neueste = dateien[0]
+        
+        fr = requests.get(url + neueste, timeout=45)
+        fr.raise_for_status()
+        
+        with h5py.File(io.BytesIO(fr.content), 'r') as hdf:
+            data = hdf['dataset1/data1/data'][()]
+            what = hdf['dataset1/data1/what'].attrs
+            where = hdf['where'].attrs
+            
+            gain = what.get('gain', 0.1)
+            offset = what.get('offset', 0.0)
+            nodata = int(what.get('nodata', 65535))
+            undetect = int(what.get('undetect', 0))
+            
+            projdef = where.get('projdef').decode('utf-8')
+            xscale = where.get('xscale', 1000.0)
+            yscale = where.get('yscale', 1000.0)
+            
+            ul_lon = where.get('UL_lon', 1.0)
+            ul_lat = where.get('UL_lat', 56.0)
+            
+            proj = Proj(projdef)
+            ul_x, ul_y = proj(ul_lon, ul_lat)
+            x, y = proj(lon, lat)
+            
+            col = int((x - ul_x) / xscale)
+            row = int((ul_y - y) / yscale)
+            
+            ysize, xsize = data.shape
+            
+            if 0 <= row < ysize and 0 <= col < xsize:
+                patch_raw = data[max(0, row-1):row+2, max(0, col-1):col+2]
+                valid_mask = (patch_raw != nodata) & (patch_raw != undetect) & (patch_raw > 0)
+                
+                if valid_mask.any():
+                    max_raw = np.max(patch_raw[valid_mask])
+                    mm = max_raw * gain + offset
+                    return float(mm), True
+                return 0.0, True
+            return 0.0, True
+    except Exception as e:
+        _LOGGER.error(f"Radar Fehler: {e}")
+        return 0.0, False
+
 def _berechne_ki_daten(cfg_entry, settings):
     lat, lon = cfg_entry[CONF_LAT], cfg_entry[CONF_LON]
     d = cfg_entry[CONF_RADIUS_KM] / 111.0
@@ -53,10 +111,19 @@ def _berechne_ki_daten(cfg_entry, settings):
     for name, (plat, plon) in punkte.items():
         res = requests.get(url_met, params={
             "latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 5,
-            "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m",
-            "timezone": "Europe/Berlin"
+            "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl",
+            "timezone": "Europe/Berlin",
+            "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"
         }, timeout=20).json()
         h = res["hourly"]
+        
+        # --- LIVE DATEN & RADAR ABRUFEN ---
+        if name == cfg_entry[CONF_ORT] and "current" in res:
+            live_data = res["current"]
+            radar_rain, radar_ok = _get_radar_rain_rate(plat, plon)
+            if radar_rain > 0.1:
+                live_data["precipitation"] = radar_rain
+                
         t = pd.to_datetime(h["time"])
         col = lambda k: pd.DataFrame({key: pd.to_numeric(pd.Series(v), errors="coerce") for key, v in h.items() if key == k or key.startswith(k + "_")}).bfill(axis=1).iloc[:, 0].ffill().bfill().fillna(0) if any(key == k or key.startswith(k + "_") for key in h) else pd.Series([0]*len(t))
         p, b1, b2, temp, dew = col("precipitation"), col("soil_moisture_0_to_7cm"), col("soil_moisture_7_to_28cm"), col("temperature_2m"), col("dew_point_2m")
@@ -185,6 +252,16 @@ def _berechne_ki_daten(cfg_entry, settings):
     mod_hits = sum(1 for v in mod_detail.values() if v >= 0.2)
     ki_regen_prob = max(max_eps_prob, min(100, round((float(agrar.get("regen_prob_3h", 0)) * 0.4) + ((mod_hits / 3.0) * 100 * 0.6))))
     if max_r3h >= 0.3 and ki_regen_prob < 65: ki_regen_prob = 75
+    # --- LIVE DATEN SICHER LADEN ---
+    l_rain = float(live_data.get("precipitation") or 0) if 'live_data' in locals() else 0.0
+    l_temp = float(live_data.get("temperature_2m") or t_akt) if 'live_data' in locals() else t_akt
+    l_press = float(live_data.get("pressure_msl") or col("pressure_msl").iloc[idx_now]) if 'live_data' in locals() else 1013.0
+    l_wind = float(live_data.get("wind_speed_10m") or col("wind_speed_10m").iloc[idx_now]) if 'live_data' in locals() else 0.0
+    l_gusts = float(live_data.get("wind_gusts_10m") or 0) if 'live_data' in locals() else 0.0
+    press_3h_ago = float(col("pressure_msl").iloc[max(0, idx_now-3)]) if 'col' in locals() and 'idx_now' in locals() else 1013.0
+    press_drop = press_3h_ago - l_press
+    radar_ok = locals().get('radar_ok', False)
+
     status = {
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
@@ -192,7 +269,9 @@ def _berechne_ki_daten(cfg_entry, settings):
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "chart_24h": chart_24h,
         "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": min(100, round((max_boeen/95)*100)), "hagel_prozent": 65 if max_cape>=1500 else (35 if max_cape>=800 else 0), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100))},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
-        "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry)
+        "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
+        "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
+        "station_status": {"radar": radar_ok, "weihstephan": l_temp is not None, "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())}
     }
     github_upload(cfg_entry, status)
     alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
