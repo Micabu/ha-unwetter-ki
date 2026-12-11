@@ -1,3 +1,5 @@
+import json
+from homeassistant.helpers.entity import Entity
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN, CONF_ORT
@@ -41,3 +43,19 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
         g, sp, ag = d["gefahren_index"], d["spitzenwerte_trichter"], d.get("agrar", {})
         m = {"ampel": d["ampel"], "ki_entscheidung": (d.get("ki_begruendung") or "")[:250], "spritz_ampel": ag.get("spritzwetter"), "erosions_risiko": ag.get("erosions_risiko"), "regen_risiko": g["regen_prozent"], "sturm_risiko": g["sturm_prozent"], "hagel_risiko": g["hagel_prozent"], "blitz_risiko": g["blitz_gewitter_prozent"], "boeen": sp["max_boeen_kmh"], "bodensaettigung": sp["bodensaettigung_prozent"], "regen_dauer": sp["regen_dauer_std"], "regen_3h": sp["regen_3h_mm"], "modell_check": d["modell_check"], "aktualisiert": d["aktualisiert"]}
         return m.get(self._key)
+
+
+class UnwetterKiLernLogSensor(Entity):
+    def __init__(self, entry):
+        self._attr_name = f"{entry.data[CONF_ORT]} KI-Lern-Protokoll"
+        self._attr_unique_id = f"{entry.entry_id}_lern_log"
+        self._attr_icon = "mdi:brain"
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": f"Unwetter-KI ({entry.data[CONF_ORT]})", "manufacturer": "Micabu KI"}
+
+    @property
+    def state(self):
+        try:
+            with open("/config/.storage/unwetter_ki_lern_log.json") as f:
+                return json.load(f).get("info", "Noch kein Training absolviert")
+        except Exception:
+            return "Noch kein Training absolviert"
