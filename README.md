@@ -1,4 +1,4 @@
-# ⛈️ Unwetter- & Flut-KI Wächter für Home Assistant (v2.0.1)
+# ⛈️ Unwetter- & Flut-KI Wächter für Home Assistant (v2.1.0)
 
 Ein lokales, edge-basiertes hydrometeorologisches Frühwarnsystem für Home Assistant. Die Integration kombiniert hochauflösende DWD-Radardaten, probabilistische Ensemble-Vorhersagen und ein lokal trainiertes Machine-Learning-Modell zur präzisen Vorhersage von Sturzfluten, Oberflächenabfluss, Hagel und Sturm.
 
@@ -17,7 +17,7 @@ Ein lokales, edge-basiertes hydrometeorologisches Frühwarnsystem für Home Assi
 
 ### 3. Edge-Machine-Learning & Explainable AI (XAI)
 * **Logistische Regression (Pure Numpy):** Vollständig ohne schwere C-Compiler-Abhängigkeiten auf ARM64/Alpine-Systemen (Raspberry Pi 5) implementiert.
-* **5-Jahres-Reanalyse-Training (AUC = 0.88):** Das Modell wurde auf historischen 5-Jahres-Zeitreihen (SQLite-Datenbank) auf kritische Niederschlags- und Abflussereignisse trainiert und erreicht im Validierungstest eine **Area Under the ROC Curve (AUC) von 0.88**.
+* **5-Jahres-Reanalyse-Training (AUC = 0.86 (8 Features inkl. Windböen & Luftdruck-Abfall)):** Das Modell wurde auf historischen 5-Jahres-Zeitreihen (SQLite-Datenbank) auf kritische Niederschlags- und Abflussereignisse trainiert und erreicht im Validierungstest eine **Area Under the ROC Curve (AUC) von 0.88**.
 * **Asynchrone Trainings-Pipeline:** Ein entkoppelter Hintergrund-Wrapper exportiert neue Ereignisdaten, trainiert die Gewichtsmatrix neu und führt automatisierte Gütetests durch, ohne den Home-Assistant-Event-Loop zu blockieren.
 * **Explainable AI (XAI) & Guardrail-Justage:** Nach jedem Trainingslauf protokolliert die KI transparent, welche Prädiktoren (z. B. 3h-Niederschlagssumme oder Oberbodenfeuchte) am stärksten gewichtet wurden, und überführt diese in abgesicherte Schwellenwert-Empfehlungen – geschützt durch individuelle Hardware-Sperrschalter (🔒).
 
