@@ -1,4 +1,4 @@
-# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v2.0.1 -> v2.1.0)
+# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v2.0.1 -> v2.2.0)
 
 ## 1. Strikte Arbeitsregeln (Unbedingt einhalten!)
 * **Code-Limit:** Terminal-Blöcke maximal 15–30 Zeilen lang (längere Blöcke schneidet der Browser ab).
@@ -31,10 +31,10 @@
 * **KI-Justage (`sensor.unwetter_ki_sunzhausen_sunzhausen_ki_justage_...`):** `bodensattigung_3`, `boden_verkrustung_3`, `regen_hinweis_3h_3`, `starkregen_1h_3`, `dauerregen_3h_3`, `sturm_hinweis_2` (Achtung: `_2`!), `sturm_alarm_3`.
 * **Sperren (`switch.unwetter_ki_sunzhausen_sunzhausen_ki_sperre_...`):** `bodensattigung`, `bodenverkrustung`, `regen_hinweis_3h`, `starkregen_1h`, `dauerregen_3h`, `sturm_hinweis`, `sturm_alarm`.
 
-## 4. Gelöste Bugs (v2.0.1) & Geplante Ausbaustufen (v2.1.0)
+## 4. Gelöste Bugs (v2.0.1) & Geplante Ausbaustufen (v2.2.0)
 * **Erledigt:** Dashboard-Kacheln (kompaktes 3-Spalten-Layout `tile` + `entities` Kippschalter); Standard-Werte von KI-Justage entkoppelt; kein ML-Rot-Fehlalarm bei feuchtem Winterboden ohne Starkregen (`max_r3h >= 8.0 or max_1h >= 5.0`); Glatteis-Rot erst bei DWD-Warnung oder starkem Niederschlag im Gefrierbereich; pauschale DWD-Windböen unter lokaler Sturm-Hinweis-Schwelle ausgefiltert.
-* **To-Do für v2.1.0:**
-  1. [ERLEDIGT v2.1.0] `dashboard_vorlage.yaml` im HACS-Repo auf das kompakte 3-Spalten-Layout aktualisiert..
-  2. [ERLEDIGT v2.1.0] Windböen (`wind_gusts`) & Luftdruck (`pressure_msl`) in `database.py`, `__init__.py`, `export_data.py` & `pipeline_wrapper.py` (8-Feature-Modell: `wind_gusts_max`, `pressure_drop_3h`) integriert..
-  3. [ERLEDIGT v2.1.0] `_attr_has_entity_name = True` in `sensor.py`, `number.py`, `switch.py`, `select.py` & `button.py` gesetzt (`dashboard_vorlage.yaml` auf `_ORT_` bereinigt)..
-  4. [ERLEDIGT v2.1.0] Interaktive Telegram-Feedback-Buttons (`✅ Treffer` / `❌ Fehlalarm`) in `helpers.py` & 30s-Listener (`poll_telegram_feedback`) in `__init__.py` mit Auto-Retraining eingebaut..
+* **To-Do für v2.2.0:**
+  1. [ERLEDIGT v2.2.0] `dashboard_vorlage.yaml` im HACS-Repo auf das kompakte 3-Spalten-Layout aktualisiert..
+  2. [ERLEDIGT v2.2.0] Windböen (`wind_gusts`) & Luftdruck (`pressure_msl`) in `database.py`, `__init__.py`, `export_data.py` & `pipeline_wrapper.py` (8-Feature-Modell: `wind_gusts_max`, `pressure_drop_3h`) integriert..
+  3. [ERLEDIGT v2.2.0] `_attr_has_entity_name = True` in `sensor.py`, `number.py`, `switch.py`, `select.py` & `button.py` gesetzt (`dashboard_vorlage.yaml` auf `_ORT_` bereinigt)..
+  4. [ERLEDIGT v2.2.0] Interaktive Telegram-Feedback-Buttons (`✅ Treffer` / `❌ Fehlalarm`) in `helpers.py` & 30s-Listener (`poll_telegram_feedback`) in `__init__.py` mit Auto-Retraining eingebaut..

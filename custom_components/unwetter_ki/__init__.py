@@ -247,7 +247,7 @@ def _berechne_ki_daten(cfg_entry, settings):
                 try:
                     log_live_observation(t[idx_now].strftime("%Y-%m-%dT%H:00"), name, float(p.iloc[idx_now]), sm_0, sm_7, float(p_icon.iloc[idx_now]), float(p_ecmwf.iloc[idx_now]), float(p_gfs.iloc[idx_now]), float(w_gst.iloc[idx_now]), float(press.iloc[idx_now]))
                 except Exception: pass
-                feat_map = {"rain_1h": rain_1h_max, "rain_3h": rain_3h_max, "rain_6h": rain_6h_max, "soil_moisture_0": sm_0, "soil_moisture_7": sm_7, "runoff_index": runoff, "wind_gusts_max": gust_24h, "pressure_drop_3h": p_drop}
+                feat_map = {"rain_1h": rain_1h_max, "rain_3h": rain_3h_max, "rain_6h": rain_6h_max, "rain_24h": float(forecast_max_24h.sum()), "soil_moisture_0": sm_0, "soil_moisture_7": sm_7, "runoff_index": runoff, "wind_gusts_max": gust_24h, "pressure_drop_3h": p_drop}
                 features = [feat_map.get(k, 0.0) for k in m.get("features", ["rain_1h", "rain_3h", "rain_6h", "soil_moisture_0", "soil_moisture_7", "runoff_index"])]
                 
                 z = m["intercept"] + sum(c * (val - mean) / scale for val, mean, scale, c in zip(features, m["mean"], m["scale"], m["coef"]))
