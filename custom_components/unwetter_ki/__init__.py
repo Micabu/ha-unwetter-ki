@@ -302,7 +302,7 @@ def _berechne_ki_daten(cfg_entry, settings):
     meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
     uv_v, tp_v, tmin_v = float(agrar.get("uv",0)), float(agrar.get("taupunkt",0)), float(agrar.get("temp_min",5))
     dwd_gl = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["GLATTEIS","GLÄTTE","EISREGEN","SCHNEE"]) for x in dwd)
-    glatt = "ROT" if (dwd_gl or (t_akt<=0.5 and (max_1h>=0.2 or max_r3h>=0.4))) else ("GELB" if (tmin_v<=0.5 and (max_saett>=70 or abs(t_akt-tp_v)<=1.5 or front_6h>=0.3)) else "GRUEN")
+    glatt = "ROT" if (dwd_gl or (-1.5<=t_akt<=0.5 and (max_1h>=1.5 or max_r3h>=3.0))) else ("GELB" if (tmin_v<=0.5 and (max_r3h>=0.2 or max_saett>=70 or abs(t_akt-tp_v)<=1.5 or front_6h>=0.3)) else "GRUEN")
     gl_txt = "Akute Glatteis-/Eisregengefahr" if glatt=="ROT" else ("Reif- & Überfrierungsglätte möglich" if glatt=="GELB" else "Kein Glatteisrisiko")
     uv_l = ("Extrem (11+)","ROT") if uv_v>=11 else (("Sehr hoch (8-10)","ROT") if uv_v>=8 else (("Hoch (6-7)","GELB") if uv_v>=6 else (("Mäßig (3-5)","GELB") if uv_v>=3 else ("Niedrig (0-2)","GRUEN"))))
     wb_p = (2 if trock_d>=10 else (1 if trock_d>=5 else 0)) + (2 if max_saett<=25 else (1 if max_saett<=40 else 0)) + (1 if t_akt>=27 else 0) + (1 if max_boeen>=35 else 0)
