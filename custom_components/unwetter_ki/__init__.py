@@ -284,7 +284,7 @@ def _berechne_ki_daten(cfg_entry, settings):
     nahe_grenze = (max_1h >= eff_1h * 0.8) or (max_r3h >= eff_3h * 0.8) or (max_saett >= settings["boden_schwelle"] - 5) or (max_boeen >= settings["sturm_alarm"] * 0.85)
     front_zieht_auf = (front_6h >= 6.0) or (west_r >= 8.0 and west_r > suenz_r + 2.5)
     ki_voralarm = nahe_grenze and front_zieht_auf
-    rot = hang_flut or sturm_alarm or hagel_alarm or max_risiko >= 80
+    rot = hang_flut or sturm_alarm or hagel_alarm or (max_risiko >= 80 and (max_r3h >= 8.0 or max_1h >= 5.0))
     gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 70) or len(dwd) > 0
     ampel = "ROT" if rot else ("GELB" if gelb else "GRUEN")
     titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("KI-VORALARM / AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
@@ -294,6 +294,7 @@ def _berechne_ki_daten(cfg_entry, settings):
     elif hang_flut: begr = f"Hangabfluss- & Flutalarm: Gesättigter Boden ({max_saett}%) + Starkregen ({max_1h}mm/h, {max_r3h}mm/3h).{guard_info}"
     elif hagel_alarm: begr = f"Hagel- & Schwergewitter-Alarm: Hohe Gewitterenergie (CAPE {int(max_cape)}) im Anmarsch."
     elif sturm_alarm: begr = f"Sturm-Alarm: Schwere Böen bis {max_boeen} km/h erwartet (Schwelle {settings['sturm_alarm']} km/h)."
+    elif rot: begr = f"KI-Unwetter-Warnung: Hohes ML-Risiko ({max_risiko}%) bei gesättigtem Boden ({max_saett}%) und einsetzendem Regen ({max_1h}mm/h, {max_r3h}mm/3h)."
     elif ki_voralarm: begr = f"KI-Voralarm: Werte liegen knapp unter Grenzwert (Boden {max_saett}%, 1h {max_1h}mm, Böen {max_boeen}km/h) und es zieht eine weitere Front nach (+{front_6h}mm/6h, West {west_r}mm)."
     elif gelb and dwd: begr = f"Amtliche DWD-Warnung aktiv: {dwd[0]['headline']}"
     elif gelb: begr = f"Beobachtung: Erhöhte Werte (Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h). KI überwacht Frontenverlauf."
