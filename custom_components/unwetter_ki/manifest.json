@@ -1,8 +1,8 @@
 {
     "domain": "unwetter_ki",
     "name": "Unwetter- & Flut-KI W\u00e4chter",
-    "version": "1.5.4",
-    "documentation": "https://github.com",
+    "version": "2.0.1",
+    "documentation": "https://github.com/Micabu/ha-unwetter-ki",
     "requirements": [
         "requests",
         "pandas",

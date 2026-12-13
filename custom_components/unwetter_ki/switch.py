@@ -4,7 +4,14 @@ from .helpers import _atomic_json_write
 
 SWITCHES = [
     ("auto_lernen", "KI-Auto-Lernmodus", "mdi:brain", False),
-    ("test_alarm_aktiv", "Jährlicher Testalarm aktiv", "mdi:calendar-check", True)
+    ("test_alarm_aktiv", "Jährlicher Testalarm aktiv", "mdi:calendar-check", True),
+    ("lock_boden_schwelle", "KI-Sperre: Bodensättigung", "mdi:lock", False),
+    ("lock_boden_trocken", "KI-Sperre: Bodenverkrustung", "mdi:lock", False),
+    ("lock_regen_hinweis", "KI-Sperre: Regen Hinweis 3h", "mdi:lock", False),
+    ("lock_regen_1h", "KI-Sperre: Starkregen 1h", "mdi:lock", False),
+    ("lock_regen_3h", "KI-Sperre: Dauerregen 3h", "mdi:lock", False),
+    ("lock_sturm_hinweis", "KI-Sperre: Sturm Hinweis", "mdi:lock", False),
+    ("lock_sturm_alarm", "KI-Sperre: Sturm Alarm", "mdi:lock", False)
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):

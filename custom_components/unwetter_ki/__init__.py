@@ -1,6 +1,8 @@
 import logging, base64, json, time, tarfile, io, re
 from datetime import datetime, timedelta
 import requests, pandas as pd
+import math
+import os
 import numpy as np
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
@@ -98,7 +100,32 @@ def _get_radar_rain_rate(lat, lon):
         return 0.0, False
 
 def _berechne_ki_daten(cfg_entry, settings):
+    settings = dict(settings)
     lat, lon = cfg_entry[CONF_LAT], cfg_entry[CONF_LON]
+    
+    # --- KI-JUSTAGE LADEN (Mit individuellen Sperren) ---
+    try:
+        with open("/config/.storage/unwetter_ki_ki_justage.json") as f:
+            ki_data = json.load(f)
+            
+        # Mapping: Welcher Schalter sperrt welchen Wert?
+        locks = {
+            "boden_schwelle": settings.get("lock_boden_schwelle", False),
+            "boden_trocken": settings.get("lock_boden_trocken", False),
+            "regen_hinweis": settings.get("lock_regen_hinweis", False),
+            "regen_1h_alarm": settings.get("lock_regen_1h", False),
+            "regen_alarm": settings.get("lock_regen_3h", False),
+            "sturm_hinweis": settings.get("lock_sturm_hinweis", False),
+            "sturm_alarm": settings.get("lock_sturm_alarm", False)
+        }
+        
+        # Wir überschreiben nur die Werte, die NICHT gesperrt sind
+        for key, is_locked in locks.items():
+            if not is_locked:
+                settings[key] = ki_data.get(f"{key}_ki", settings[key])
+                
+    except Exception as e:
+        _LOGGER.error(f"Fehler beim Laden der KI-Justage: {e}")
     d = cfg_entry[CONF_RADIUS_KM] / 111.0
     punkte = {cfg_entry[CONF_ORT]: (lat, lon), "Sektor West (Viehhausen)": (lat - d * 0.3, lon - d * 1.2), "Sektor Süd (Gremertshausen)": (lat - d * 0.8, lon - d * 0.1)}
     url_met = "https://api.open-meteo.com/v1/forecast"
@@ -182,7 +209,44 @@ def _berechne_ki_daten(cfg_entry, settings):
 
         vals = list(m_werte.values())
         r3h = max(vals) if "Vorsichtig" in settings["strategie"] else (sorted(vals)[1] if "Konservativ" in settings["strategie"] else round((settings.get("gewicht_icon",45)/100)*m_werte["icon_d2"] + (settings.get("gewicht_ecmwf",35)/100)*m_werte["ecmwf_ifs025"] + (settings.get("gewicht_gfs",20)/100)*m_werte["gfs_seamless"], 1))
-        sc = ki_modell.score([r3h/3.0, r3h, float(p.iloc[max(0, idx_now-48):idx_now].sum()), float(b1.iloc[idx_now]), float(b2.iloc[idx_now])])
+        # --- LIVE-MODELL AUS model.json LADEN ---
+        sc = [0.0, 0.0]
+        try:
+            model_path = "/config/custom_components/unwetter_ki/model.json"
+            if os.path.exists(model_path):
+                with open(model_path) as f:
+                    m = json.load(f)
+                
+                # Für die Live-Vorhersage berechnen wir die Maximalwerte der nächsten 24 Stunden
+                p_icon_24h = p_icon.iloc[idx_now:idx_now+24]
+                p_ecmwf_24h = p_ecmwf.iloc[idx_now:idx_now+24]
+                p_gfs_24h = p_gfs.iloc[idx_now:idx_now+24]
+                
+                if len(p_icon_24h) > 0:
+                    forecast_max_24h = pd.concat([p_icon_24h, p_ecmwf_24h, p_gfs_24h], axis=1).max(axis=1)
+                else:
+                    forecast_max_24h = pd.Series([0.0]*24)
+                
+                rain_1h_max = float(forecast_max_24h.max()) if len(forecast_max_24h) > 0 else 0.0
+                rain_3h_max = float(forecast_max_24h.rolling(3).sum().max()) if len(forecast_max_24h) >= 3 else rain_1h_max * 3
+                rain_6h_max = float(forecast_max_24h.rolling(6).sum().max()) if len(forecast_max_24h) >= 6 else rain_1h_max * 6
+                
+                sm_0 = float(b1.iloc[idx_now])
+                sm_7 = float(b2.iloc[idx_now])
+                runoff = rain_3h_max * sm_0
+                
+                # Features in der exakten Trainings-Reihenfolge
+                features = [rain_1h_max, rain_3h_max, rain_6h_max, sm_0, sm_7, runoff]
+                
+                z = m["intercept"] + sum(c * (val - mean) / scale for val, mean, scale, c in zip(features, m["mean"], m["scale"], m["coef"]))
+                prob = 1 / (1 + math.exp(-max(-500, min(500, z))))
+                sc = [1.0 - prob, prob]
+            else:
+                sc = ki_modell.score([r3h/3.0, r3h, float(p.iloc[max(0, idx_now-48):idx_now].sum()), float(b1.iloc[idx_now]), float(b2.iloc[idx_now])])
+        except Exception as e:
+            _LOGGER.error(f"Fehler bei der Live-KI-Berechnung: {e}")
+            sc = ki_modell.score([r3h/3.0, r3h, float(p.iloc[max(0, idx_now-48):idx_now].sum()), float(b1.iloc[idx_now]), float(b2.iloc[idx_now])])
+            
         risiko = min(100.0, round((sc[1] if isinstance(sc, list) else float(sc)) * 100 * (settings["empfindlichkeit"]/50.0), 1))
         boeen, c_max = float(w_gst[idx_now:idx_now+3].max()), float(cape.iloc[idx_now:idx_now+3].max())
         orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_1h_mm": round(float(p.iloc[idx_now:idx_now+3].max()), 1), "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
@@ -220,8 +284,8 @@ def _berechne_ki_daten(cfg_entry, settings):
     nahe_grenze = (max_1h >= eff_1h * 0.8) or (max_r3h >= eff_3h * 0.8) or (max_saett >= settings["boden_schwelle"] - 5) or (max_boeen >= settings["sturm_alarm"] * 0.85)
     front_zieht_auf = (front_6h >= 6.0) or (west_r >= 8.0 and west_r > suenz_r + 2.5)
     ki_voralarm = nahe_grenze and front_zieht_auf
-    rot = hang_flut or sturm_alarm or hagel_alarm or max_risiko >= 70
-    gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 35) or len(dwd) > 0
+    rot = hang_flut or sturm_alarm or hagel_alarm or max_risiko >= 80
+    gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 70) or len(dwd) > 0
     ampel = "ROT" if rot else ("GELB" if gelb else "GRUEN")
     titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("KI-VORALARM / AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
     guard_info = f" (KI-Guardrail aktiv: Schwelle auf {eff_1h}mm/h & {eff_3h}mm/3h gesenkt)" if (auto_ki and extrem_boden and (eff_1h < settings["regen_1h_alarm"] or eff_3h < settings["regen_alarm"])) else ""

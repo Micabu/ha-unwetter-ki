@@ -34,7 +34,8 @@ class UnwetterKiButton(ButtonEntity):
             await self.hass.async_add_executor_job(sende_telegram, d, f"✅ <b>Test-Alarm ({d[CONF_ORT]})</b>\nDein Unwetter-KI Wächter ist aktiv!")
         elif self._key == "vorfall_melden":
             await self.hass.async_add_executor_job(trainer.melde_kritischen_tag)
-            await self.hass.async_add_executor_job(trainer.trainiere_modell_neu, d[CONF_LAT], d[CONF_LON])
+            settings = self.hass.data[DOMAIN][self._entry.entry_id]["settings"]
+            await self.hass.async_add_executor_job(trainer.trainiere_modell_neu, d[CONF_LAT], d[CONF_LON], settings)
             importlib.reload(ki_modell)
             await self._coord.async_request_refresh()
         elif self._key == "ki_trainieren":

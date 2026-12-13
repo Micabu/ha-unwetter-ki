@@ -1,5 +1,4 @@
 import json
-from homeassistant.helpers.entity import Entity
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN, CONF_ORT
@@ -20,6 +19,13 @@ SENSOREN = [
     ("modell_check", "Wettermodell-Abgleich", None, "mdi:weather-cloudy-clock", False),
     ("aktualisiert", "Letztes KI-Update (Watchdog)", None, "mdi:clock-check", False),
     ("lern_log", "KI-Lern-Protokoll", None, "mdi:brain", False),
+    ("ki_justage_bodensattigung", "KI-Justage: Bodensättigung", "%", "mdi:water-percent", True),
+    ("ki_justage_boden_verkrustung", "KI-Justage: Boden-Verkrustung", "%", "mdi:landslide", True),
+    ("ki_justage_regen_hinweis_3h", "KI-Justage: Regen-Hinweis 3h", "mm", "mdi:weather-rainy", True),
+    ("ki_justage_starkregen_1h", "KI-Justage: Starkregen 1h", "mm", "mdi:weather-pouring", True),
+    ("ki_justage_dauerregen_3h", "KI-Justage: Dauerregen 3h", "mm", "mdi:waves-arrow-up", True),
+    ("ki_justage_sturm_hinweis", "KI-Justage: Sturm-Hinweis", "km/h", "mdi:weather-windy", True),
+    ("ki_justage_sturm_alarm", "KI-Justage: Sturm-Alarm", "km/h", "mdi:windsock", True),
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -41,30 +47,46 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
     def native_value(self):
         d = self.coordinator.data
         if not d: return None
-        
-        # Den Lern-Log separat behandeln, um Abstürze zu vermeiden
         if self._key == "lern_log":
             try:
                 with open("/config/.storage/unwetter_ki_lern_log.json") as f:
                     return json.load(f).get("info", "Noch kein Training")
             except Exception:
                 return "Noch kein Training (Datei fehlt)"
-                
+        if self._key.startswith("ki_justage_"):
+            try:
+                with open("/config/.storage/unwetter_ki_ki_justage.json") as f:
+                    ki_data = json.load(f)
+                    key_map = {
+                        "ki_justage_bodensattigung": "boden_schwelle_ki",
+                        "ki_justage_boden_verkrustung": "boden_trocken_ki",
+                        "ki_justage_regen_hinweis_3h": "regen_hinweis_ki",
+                        "ki_justage_starkregen_1h": "regen_1h_alarm_ki",
+                        "ki_justage_dauerregen_3h": "regen_alarm_ki",
+                        "ki_justage_sturm_hinweis": "sturm_hinweis_ki",
+                        "ki_justage_sturm_alarm": "sturm_alarm_ki"
+                    }
+                    return ki_data.get(key_map[self._key], 0.0)
+            except Exception:
+                return 0.0
         g, sp, ag = d["gefahren_index"], d["spitzenwerte_trichter"], d.get("agrar", {})
         m = {
-            "ampel": d["ampel"], 
-            "ki_entscheidung": (d.get("ki_begruendung") or "")[:250], 
-            "spritz_ampel": ag.get("spritzwetter"), 
-            "erosions_risiko": ag.get("erosions_risiko"), 
-            "regen_risiko": g["regen_prozent"], 
-            "sturm_risiko": g["sturm_prozent"], 
-            "hagel_risiko": g["hagel_prozent"], 
-            "blitz_risiko": g["blitz_gewitter_prozent"], 
-            "boeen": sp["max_boeen_kmh"], 
-            "bodensaettigung": sp["bodensaettigung_prozent"], 
-            "regen_dauer": sp["regen_dauer_std"], 
-            "regen_3h": sp["regen_3h_mm"], 
-            "modell_check": d["modell_check"], 
-            "aktualisiert": d["aktualisiert"]
+            "ampel": d["ampel"], "ki_entscheidung": (d.get("ki_begruendung") or "")[:250],
+            "spritz_ampel": ag.get("spritzwetter"), "erosions_risiko": ag.get("erosions_risiko"),
+            "regen_risiko": g["regen_prozent"], "sturm_risiko": g["sturm_prozent"],
+            "hagel_risiko": g["hagel_prozent"], "blitz_risiko": g["blitz_gewitter_prozent"],
+            "boeen": sp["max_boeen_kmh"], "bodensaettigung": sp["bodensaettigung_prozent"],
+            "regen_dauer": sp["regen_dauer_std"], "regen_3h": sp["regen_3h_mm"],
+            "modell_check": d["modell_check"], "aktualisiert": d["aktualisiert"]
         }
         return m.get(self._key)
+
+    @property
+    def extra_state_attributes(self):
+        if self._key == "lern_log":
+            try:
+                with open("/config/.storage/unwetter_ki_lern_log.json") as f:
+                    return {"details": json.load(f).get("raw_output", "")}
+            except Exception:
+                pass
+        return None
