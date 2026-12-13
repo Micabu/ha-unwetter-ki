@@ -29,7 +29,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class UnwetterKiNumber(NumberEntity):
     def __init__(self, coord, settings, entry, key, name, mn, mx, step, unit, icon):
         self._coord, self._settings, self._key = coord, settings, key
-        self._attr_name = f"{entry.data[CONF_ORT]} {name}"
+        self._attr_has_entity_name = True
+        self._attr_name = name
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_native_min_value, self._attr_native_max_value, self._attr_native_step = mn, mx, step
         self._attr_native_unit_of_measurement, self._attr_icon = unit, icon

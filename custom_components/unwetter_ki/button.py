@@ -21,7 +21,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class UnwetterKiButton(ButtonEntity):
     def __init__(self, hass, coord, entry, key, name, icon):
         self.hass, self._coord, self._entry, self._key = hass, coord, entry, key
-        self._attr_name = f"{entry.data[CONF_ORT]} {name}"
+        self._attr_has_entity_name = True
+        self._attr_name = name
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_icon = icon
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": f"Unwetter-KI ({entry.data[CONF_ORT]})", "manufacturer": "Micabu KI"}

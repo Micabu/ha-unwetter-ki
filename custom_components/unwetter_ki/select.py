@@ -15,7 +15,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class UnwetterKiSelect(SelectEntity):
     def __init__(self, coord, settings, entry, key, name, options, icon):
         self._coord, self._settings, self._key = coord, settings, key
-        self._attr_name = f"{entry.data[CONF_ORT]} {name}"
+        self._attr_has_entity_name = True
+        self._attr_name = name
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_options, self._attr_icon = options, icon
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": f"Unwetter-KI ({entry.data[CONF_ORT]})", "manufacturer": "Micabu KI"}

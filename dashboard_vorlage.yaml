@@ -8,12 +8,12 @@ views:
     square: false
     cards:
     - type: tile
-      entity: sensor.unwetter_ki_ORT_ORT_gesamt_ampel
+      entity: sensor.unwetter_ki_ORT_gesamt_ampel
       name: Gesamt-Ampel
       vertical: true
       features_position: bottom
     - type: tile
-      entity: sensor.unwetter_ki_ORT_ORT_letztes_ki_update_watchdog
+      entity: sensor.unwetter_ki_ORT_letztes_ki_update_watchdog
       name: Letztes Update
       vertical: true
       features_position: bottom
@@ -21,18 +21,18 @@ views:
     title: 🧠 KI-Feinjustierung & Modell-Gewichte
     state_color: true
     entities:
-    - number.unwetter_ki_ORT_ORT_gewichtung_icon_d2
-    - number.unwetter_ki_ORT_ORT_gewichtung_ecmwf
-    - number.unwetter_ki_ORT_ORT_gewichtung_gfs
-    - switch.unwetter_ki_ORT_ORT_ki_auto_lernmodus
-    - number.unwetter_ki_ORT_ORT_ki_empfindlichkeit
+    - number.unwetter_ki_ORT_gewichtung_icon_d2
+    - number.unwetter_ki_ORT_gewichtung_ecmwf
+    - number.unwetter_ki_ORT_gewichtung_gfs
+    - switch.unwetter_ki_ORT_ki_auto_lernmodus
+    - number.unwetter_ki_ORT_ki_empfindlichkeit
   - type: vertical-stack
     cards:
     - type: entities
       title: 🚦 System-Status, Watchdog & Aktionen
       show_header_toggle: false
       entities:
-      - entity: sensor.unwetter_ki_ORT_ORT_wettermodell_abgleich
+      - entity: sensor.unwetter_ki_ORT_wettermodell_abgleich
         name: Wettermodell-Abgleich
       card_mod:
         style: "ha-card {\n  font-size: 10px;\n  --ha-card-header-font-size: calc(10px\
@@ -42,35 +42,35 @@ views:
       square: false
       cards:
       - type: tile
-        entity: button.unwetter_ki_ORT_ORT_jetzt_ki_abfrage_starten
+        entity: button.unwetter_ki_ORT_jetzt_ki_abfrage_starten
         name: KI-Abfrage starten
         icon: mdi:refresh
         color: blue
         tap_action:
           action: toggle
       - type: tile
-        entity: button.unwetter_ki_ORT_ORT_telegram_test_alarm_senden
+        entity: button.unwetter_ki_ORT_telegram_test_alarm_senden
         name: Telegram Test-Alarm
         icon: mdi:send
         color: cyan
         tap_action:
           action: toggle
       - type: tile
-        entity: button.unwetter_ki_ORT_ORT_vorfall_melden_heute_kritisch
+        entity: button.unwetter_ki_ORT_vorfall_melden_heute_kritisch
         name: Kritischen Vorfall melden
         icon: mdi:alert
         color: red
         tap_action:
           action: toggle
       - type: tile
-        entity: button.unwetter_ki_ORT_ORT_ki_mit_neuen_daten_neu_trainieren
+        entity: button.unwetter_ki_ORT_ki_mit_neuen_daten_neu_trainieren
         name: KI neu trainieren
         icon: mdi:brain
         color: purple
         tap_action:
           action: toggle
       - type: tile
-        entity: button.unwetter_ki_ORT_ORT_update_von_github_einspielen
+        entity: button.unwetter_ki_ORT_update_von_github_einspielen
         name: GitHub Update einspielen
         icon: mdi:github
         color: green
@@ -92,13 +92,13 @@ views:
       square: false
       cards:
       - type: entity
-        entity: number.unwetter_ki_ORT_ORT_kritische_bodensattigung
+        entity: number.unwetter_ki_ORT_kritische_bodensattigung
         name: Standard (Du)
       - type: entity
-        entity: sensor.unwetter_ki_ORT_ORT_ki_justage_bodensattigung_3
+        entity: sensor.unwetter_ki_ORT_ki_justage_bodensattigung_3
         name: KI-Justage
       - type: entity
-        entity: switch.unwetter_ki_ORT_ORT_ki_sperre_bodensattigung
+        entity: switch.unwetter_ki_ORT_ki_sperre_bodensattigung
         name: Sperre
     - type: markdown
       content: '### 🌱 Boden-Verkrustung'
@@ -107,13 +107,13 @@ views:
       square: false
       cards:
       - type: entity
-        entity: number.unwetter_ki_ORT_ORT_boden_verkrustung_zu_trocken
+        entity: number.unwetter_ki_ORT_boden_verkrustung_zu_trocken
         name: Standard (Du)
       - type: entity
-        entity: sensor.unwetter_ki_ORT_ORT_ki_justage_boden_verkrustung_3
+        entity: sensor.unwetter_ki_ORT_ki_justage_boden_verkrustung_3
         name: KI-Justage
       - type: entity
-        entity: switch.unwetter_ki_ORT_ORT_ki_sperre_bodenverkrustung
+        entity: switch.unwetter_ki_ORT_ki_sperre_bodenverkrustung
         name: Sperre
     - type: markdown
       content: '### 🌦️ Regen-Hinweis (Gelb)'
@@ -122,13 +122,13 @@ views:
       square: false
       cards:
       - type: entity
-        entity: number.unwetter_ki_ORT_ORT_regen_schwelle_hinweis_gelb
+        entity: number.unwetter_ki_ORT_regen_schwelle_hinweis_gelb
         name: Standard (Du)
       - type: entity
-        entity: sensor.unwetter_ki_ORT_ORT_ki_justage_regen_hinweis_3h_3
+        entity: sensor.unwetter_ki_ORT_ki_justage_regen_hinweis_3h_3
         name: KI-Justage
       - type: entity
-        entity: switch.unwetter_ki_ORT_ORT_ki_sperre_regen_hinweis_3h
+        entity: switch.unwetter_ki_ORT_ki_sperre_regen_hinweis_3h
         name: Sperre
     - type: markdown
       content: '### 🌧️ Starkregen 1h (Rot)'
@@ -137,13 +137,13 @@ views:
       square: false
       cards:
       - type: entity
-        entity: number.unwetter_ki_ORT_ORT_starkregen_spitze_1h_rot
+        entity: number.unwetter_ki_ORT_starkregen_spitze_1h_rot
         name: Standard (Du)
       - type: entity
-        entity: sensor.unwetter_ki_ORT_ORT_ki_justage_starkregen_1h_3
+        entity: sensor.unwetter_ki_ORT_ki_justage_starkregen_1h_3
         name: KI-Justage
       - type: entity
-        entity: switch.unwetter_ki_ORT_ORT_ki_sperre_starkregen_1h
+        entity: switch.unwetter_ki_ORT_ki_sperre_starkregen_1h
         name: Sperre
     - type: markdown
       content: '### 🌊 Dauerregen 3h (Rot)'
@@ -152,13 +152,13 @@ views:
       square: false
       cards:
       - type: entity
-        entity: number.unwetter_ki_ORT_ORT_starkregen_schwelle_alarm_rot
+        entity: number.unwetter_ki_ORT_starkregen_schwelle_alarm_rot
         name: Standard (Du)
       - type: entity
-        entity: sensor.unwetter_ki_ORT_ORT_ki_justage_dauerregen_3h_3
+        entity: sensor.unwetter_ki_ORT_ki_justage_dauerregen_3h_3
         name: KI-Justage
       - type: entity
-        entity: switch.unwetter_ki_ORT_ORT_ki_sperre_dauerregen_3h
+        entity: switch.unwetter_ki_ORT_ki_sperre_dauerregen_3h
         name: Sperre
     - type: markdown
       content: '### 🌬️ Sturm-Hinweis (Gelb)'
@@ -167,13 +167,13 @@ views:
       square: false
       cards:
       - type: entity
-        entity: number.unwetter_ki_ORT_ORT_sturm_hinweis_boen_gelb
+        entity: number.unwetter_ki_ORT_sturm_hinweis_boen_gelb
         name: Standard (Du)
       - type: entity
-        entity: sensor.unwetter_ki_ORT_ORT_ki_justage_sturm_hinweis_2
+        entity: sensor.unwetter_ki_ORT_ki_justage_sturm_hinweis_2
         name: KI-Justage
       - type: entity
-        entity: switch.unwetter_ki_ORT_ORT_ki_sperre_sturm_hinweis
+        entity: switch.unwetter_ki_ORT_ki_sperre_sturm_hinweis
         name: Sperre
     - type: markdown
       content: '### 🌪️ Sturm-Alarm (Rot)'
@@ -182,23 +182,23 @@ views:
       square: false
       cards:
       - type: entity
-        entity: number.unwetter_ki_ORT_ORT_sturm_alarm_boen_rot
+        entity: number.unwetter_ki_ORT_sturm_alarm_boen_rot
         name: Standard (Du)
       - type: entity
-        entity: sensor.unwetter_ki_ORT_ORT_ki_justage_sturm_alarm_3
+        entity: sensor.unwetter_ki_ORT_ki_justage_sturm_alarm_3
         name: KI-Justage
       - type: entity
-        entity: switch.unwetter_ki_ORT_ORT_ki_sperre_sturm_alarm
+        entity: switch.unwetter_ki_ORT_ki_sperre_sturm_alarm
         name: Sperre
   - type: statistics-graph
     entities:
-    - entity: sensor.unwetter_ki_ORT_ORT_ki_regen_risiko
+    - entity: sensor.unwetter_ki_ORT_ki_regen_risiko
       name: Regen-Risiko (%)
-    - entity: sensor.unwetter_ki_ORT_ORT_ki_wind_sturm_risiko
+    - entity: sensor.unwetter_ki_ORT_ki_wind_sturm_risiko
       name: Wind/Sturm (%)
-    - entity: sensor.unwetter_ki_ORT_ORT_ki_hagel_risiko
+    - entity: sensor.unwetter_ki_ORT_ki_hagel_risiko
       name: Hagel (%)
-    - entity: sensor.unwetter_ki_ORT_ORT_ki_blitz_risiko
+    - entity: sensor.unwetter_ki_ORT_ki_blitz_risiko
       name: Blitze (%)
     title: 📈 Gefahren-Verlauf (Regen, Wind, Hagel, Blitze)
     days_to_show: 5
@@ -210,7 +210,7 @@ views:
     cards:
     - type: statistics-graph
       entities:
-      - entity: sensor.unwetter_ki_ORT_ORT_bodensattigung
+      - entity: sensor.unwetter_ki_ORT_bodensattigung
         name: Bodensättigung
       title: 🌱 Bodensättigung (30 Tage)
       days_to_show: 30
@@ -223,7 +223,7 @@ views:
       expand_legend: false
     - type: statistics-graph
       entities:
-      - entity: sensor.unwetter_ki_ORT_ORT_regen_vorschau_3h
+      - entity: sensor.unwetter_ki_ORT_regen_vorschau_3h
         name: Regen-Vorschau 3h
       title: 🌧️ Regen-Vorschau 3h (30 Tage)
       days_to_show: 30
@@ -236,7 +236,7 @@ views:
       logarithmic_scale: false
     - type: statistics-graph
       entities:
-      - entity: sensor.unwetter_ki_ORT_ORT_max_windboen
+      - entity: sensor.unwetter_ki_ORT_max_windboen
         name: Max. Böen
       title: 💨 Max. Windböen (30 Tage)
       days_to_show: 30
@@ -256,37 +256,37 @@ views:
     entities:
     - type: section
       label: Jährlicher Testalarm
-    - entity: switch.unwetter_ki_ORT_ORT_jahrlicher_testalarm_aktiv
+    - entity: switch.unwetter_ki_ORT_jahrlicher_testalarm_aktiv
       name: Testalarm automatisch auslösen
       icon: mdi:calendar-check
-    - entity: number.unwetter_ki_ORT_ORT_testalarm_tag_1_31
+    - entity: number.unwetter_ki_ORT_testalarm_tag_1_31
       name: Tag (1-31)
       icon: mdi:calendar-today
-    - entity: number.unwetter_ki_ORT_ORT_testalarm_monat_1_12
+    - entity: number.unwetter_ki_ORT_testalarm_monat_1_12
       name: Monat (1-12)
       icon: mdi:calendar-month
     - type: section
       label: Manueller Funktionstest
-    - entity: button.unwetter_ki_ORT_ORT_manuellen_unwetter_alarm_auslosen_test
+    - entity: button.unwetter_ki_ORT_manuellen_unwetter_alarm_auslosen_test
       name: Alarm JETZT auslösen (Test)
       icon: mdi:alarm-light
     - type: section
       label: KI-Einstellungen
-    - entity: switch.unwetter_ki_ORT_ORT_ki_auto_lernmodus
+    - entity: switch.unwetter_ki_ORT_ki_auto_lernmodus
       name: Auto-Lernmodus (Nachts)
-    - entity: number.unwetter_ki_ORT_ORT_gewichtung_icon_d2
+    - entity: number.unwetter_ki_ORT_gewichtung_icon_d2
       name: ICON-D2 Gewichtung (%)
-    - entity: number.unwetter_ki_ORT_ORT_gewichtung_ecmwf
+    - entity: number.unwetter_ki_ORT_gewichtung_ecmwf
       name: ECMWF Gewichtung (%)
-    - entity: number.unwetter_ki_ORT_ORT_gewichtung_gfs
+    - entity: number.unwetter_ki_ORT_gewichtung_gfs
       name: GFS Gewichtung (%)
     show_header_toggle: false
   - type: markdown
     title: 🧠 KI-Lern-Protokoll & Gütetest
-    content: "**Letztes Training:** {{ states('sensor.unwetter_ki_ORT_ORT_ki_lern_protokoll')\
+    content: "**Letztes Training:** {{ states('sensor.unwetter_ki_ORT_ki_lern_protokoll')\
       \ }}\n\n<div style=\"overflow-x: auto;\">\n  <pre style=\"font-size: 11px; white-space:\
       \ pre; background: #0f172a; padding: 12px; border-radius: 8px; color: #e2e8f0;\
-      \ border: 1px solid #334155; line-height: 1.2;\">{{ state_attr('sensor.unwetter_ki_ORT_ORT_ki_lern_protokoll',\
+      \ border: 1px solid #334155; line-height: 1.2;\">{{ state_attr('sensor.unwetter_ki_ORT_ki_lern_protokoll',\
       \ 'details') }}</pre>\n</div>\n"
     card_mod:
       style: "ha-card {\n  font-size: 10px;\n  --ha-card-header-font-size: calc(10px\

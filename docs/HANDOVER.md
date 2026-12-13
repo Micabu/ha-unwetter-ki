@@ -36,5 +36,5 @@
 * **To-Do für v2.1.0:**
   1. [ERLEDIGT v2.1.0] `dashboard_vorlage.yaml` im HACS-Repo auf das kompakte 3-Spalten-Layout aktualisiert..
   2. [ERLEDIGT v2.1.0] Windböen (`wind_gusts`) & Luftdruck (`pressure_msl`) in `database.py`, `__init__.py`, `export_data.py` & `pipeline_wrapper.py` (8-Feature-Modell: `wind_gusts_max`, `pressure_drop_3h`) integriert..
-  3. `_attr_has_entity_name = True` für saubere HACS-Neuinstallationen prüfen (~20–30 Min.).
+  3. [ERLEDIGT v2.1.0] `_attr_has_entity_name = True` in `sensor.py`, `number.py`, `switch.py`, `select.py` & `button.py` gesetzt (`dashboard_vorlage.yaml` auf `_ORT_` bereinigt)..
   4. Interaktive Telegram-Feedback-Buttons („Treffer“ / „Fehlalarm“) mit Listener für `gelernte_ereignisse.json` (~45–60 Min.).

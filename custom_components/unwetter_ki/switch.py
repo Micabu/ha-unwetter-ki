@@ -22,7 +22,8 @@ class UnwetterKiSwitch(SwitchEntity):
     def __init__(self, coord, settings, entry, key, name, icon, default):
         self._coord, self._settings, self._key = coord, settings, key
         self._default = default
-        self._attr_name = f"{entry.data[CONF_ORT]} {name}"
+        self._attr_has_entity_name = True
+        self._attr_name = name
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_icon = icon
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": f"Unwetter-KI ({entry.data[CONF_ORT]})", "manufacturer": "Micabu KI"}
