@@ -34,7 +34,7 @@
 ## 4. Gelöste Bugs (v2.0.1) & Geplante Ausbaustufen (v2.1.0)
 * **Erledigt:** Dashboard-Kacheln (kompaktes 3-Spalten-Layout `tile` + `entities` Kippschalter); Standard-Werte von KI-Justage entkoppelt; kein ML-Rot-Fehlalarm bei feuchtem Winterboden ohne Starkregen (`max_r3h >= 8.0 or max_1h >= 5.0`); Glatteis-Rot erst bei DWD-Warnung oder starkem Niederschlag im Gefrierbereich; pauschale DWD-Windböen unter lokaler Sturm-Hinweis-Schwelle ausgefiltert.
 * **To-Do für v2.1.0:**
-  1. `dashboard_vorlage.yaml` im HACS-Repo auf das kompakte 3-Spalten-Layout aktualisieren (~5 Min.).
+  1. [ERLEDIGT v2.1.0] `dashboard_vorlage.yaml` im HACS-Repo auf das kompakte 3-Spalten-Layout aktualisiert..
   2. Windböen & Luftdruck-Abfall in `database.py` (Live-Speicherung) + Open-Meteo Historical (5-Jahres-Nachladung) ergänzen und danach in `export_data.py`, `train.py` & `pipeline_wrapper.py` aufnehmen (~25–30 Min.).
   3. `_attr_has_entity_name = True` für saubere HACS-Neuinstallationen prüfen (~20–30 Min.).
   4. Interaktive Telegram-Feedback-Buttons („Treffer“ / „Fehlalarm“) mit Listener für `gelernte_ereignisse.json` (~45–60 Min.).
