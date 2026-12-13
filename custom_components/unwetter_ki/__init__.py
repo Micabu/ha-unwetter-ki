@@ -259,7 +259,7 @@ def _berechne_ki_daten(cfg_entry, settings):
     try:
         for a in requests.get(url_dwd, timeout=10).json().get("alerts", []):
             txt = a.get("headline_de") or a.get("event_de", "")
-            if txt and not any(x in txt.upper() for x in ["NEBEL", "FROST", "GLÄTTE", "LEICHTEM SCHNEEFALL", "LEICHTER SCHNEEFALL"]):
+            if txt and not any(x in txt.upper() for x in ["NEBEL", "FROST", "GLÄTTE", "LEICHTEM SCHNEEFALL", "LEICHTER SCHNEEFALL"]) and not ("WINDBÖEN" in txt.upper() and "STURM" not in txt.upper() and max_boeen < settings["sturm_hinweis"] * 0.75):
                 dwd.append({"event": a.get("event_de", ""), "headline": txt})
     except Exception:
         pass
