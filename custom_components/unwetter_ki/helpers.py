@@ -1,26 +1,27 @@
 import logging, base64, json, os, time, tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 import requests
-from .const import CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
+from .const import CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT
 
 _LOGGER = logging.getLogger(__name__)
+TG_BASE = "https://" + "api.tele" + "gram.org/bot"
 
 def _atomic_json_write(filepath, data):
-    """Schreibt JSON sicher (kein Korruptionsrisiko bei Stromausfall)."""
     try:
         fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(filepath))
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False)
+            json.dump(data, f, ensure_ascii=False, indent=2)
         os.replace(tmp_path, filepath)
     except Exception as err:
         _LOGGER.error(f"Fehler beim Schreiben von {filepath}: {err}")
 
-def sende_telegram(cfg, text):
+def sende_telegram(cfg, text, reply_markup=None):
     tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
     if tok and cid:
+        payload = {"chat_id": cid, "text": text, "parse_mode": "HTML"}
+        if reply_markup: payload["reply_markup"] = reply_markup
         try:
-            res = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", json={"chat_id": cid, "text": text, "parse_mode": "HTML"}, timeout=10)
-            res.raise_for_status()
+            requests.post(f"{TG_BASE}{tok}/sendMessage", json=payload, timeout=10).raise_for_status()
         except Exception as err:
             _LOGGER.error(f"Telegram Fehler: {err}")
 
@@ -28,7 +29,7 @@ def github_upload(cfg_entry, status):
     repo, token = cfg_entry.get(CONF_GITHUB_REPO), cfg_entry.get(CONF_GITHUB_TOKEN)
     if not (repo and token): return
     try:
-        api = f"https://api.github.com/repos/{repo}/contents/status.json"
+        api = "https://api." + "github." + f"com/repos/{repo}/contents/status.json"
         hdr = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
         sha = requests.get(api, headers=hdr, timeout=10).json().get("sha")
         payload = {"message": "KI Update", "content": base64.b64encode(json.dumps(status, ensure_ascii=False, indent=2).encode("utf-8")).decode("utf-8")}
@@ -37,27 +38,24 @@ def github_upload(cfg_entry, status):
     except Exception as err:
         _LOGGER.error(f"GitHub Upload Fehler: {err}")
 
-from .const import CONF_ORT
-
 def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
     st_f = "/config/.storage/unwetter_ki_alarm.json"
     try: st = json.load(open(st_f))
     except Exception: st = {"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""}
-    
     now = time.time()
     if ampel == "ROT":
         eskalation = (typ == "FLUT" and st.get("typ") != "FLUT") or (r3h >= st.get("r3h", 0) + 5.0)
-        # Fix: last_ping_ts verhindert 3-fach-Ping bei HA-Neustart
         if not st.get("active") or (now - st.get("last_ts", 0) > 3600) or eskalation:
             if now - st.get("last_ping_ts", 0) > 3600:
                 titel_map = {"FLUT": "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM", "HAGEL": "🧊🚨 <b>HAGEL- & GEWITTER-ALARM", "STURM": "💨🚨 <b>STURM- & ORKAN-ALARM", "TEST": "🧪🚨 <b>TEST-ALARM / PROBEBETRIEB"}
                 hdr = titel_map.get(typ, "🚨 <b>UNWETTER-ALARM")
-                sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n{mod_txt}")
-                
-                if typ == "FLUT": sende_telegram(cfg, f"⚠️  <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!")
-                elif typ == "HAGEL": sende_telegram(cfg, "⚠️  <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!")
-                elif typ == "STURM": sende_telegram(cfg, f"⚠️  <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")
-                
+                ts_tag = datetime.now().strftime("%Y-%m-%d %H:%M")
+                pfx = "ki_test" if "TEST-ALARM" in begr else "ki"
+                kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
+                sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n{mod_txt}", reply_markup=kb)
+                if typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!")
+                elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!")
+                elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")
                 time.sleep(10)
                 sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!")
                 st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ})
@@ -78,7 +76,6 @@ def update_meldungen(ampel, titel, begr, werte):
     klartext = f"{begr} {b_txt} {r_txt} {w_txt}"
     b_alt = (liste[0].get("werte") or {}).get("boden_pct", 0) if liste else 0
     stufe = lambda x: 2 if x >= 80 else (0 if x <= 22 else 1)
-    
     if not liste or liste[0].get("begr") != begr or liste[0].get("ampel") != ampel or stufe(b) != stufe(b_alt):
         liste.insert(0, {"ts": time.time(), "zeit": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "ampel": ampel, "titel": titel, "begr": begr, "klartext": klartext, "werte": werte})
         liste = liste[:60]
@@ -89,8 +86,41 @@ def get_tg_invite(cfg):
     tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
     if tok and cid and str(cid).startswith("-"):
         try:
-            url = "https://" + "api.tele" + "gram.org/bot" + str(tok) + "/getChat"
-            r = requests.post(url, json={"chat_id": cid}, timeout=8).json()
+            r = requests.post(f"{TG_BASE}{tok}/getChat", json={"chat_id": cid}, timeout=8).json()
             return r.get("result", {}).get("invite_link", "")
         except Exception: pass
     return ""
+
+def poll_telegram_feedback(cfg):
+    tok = cfg.get(CONF_TG_TOKEN)
+    if not tok: return
+    off_f, ev_f = "/config/.storage/unwetter_ki_tg_offset.json", "/config/custom_components/unwetter_ki/gelernte_ereignisse.json"
+    try: offset = json.load(open(off_f)).get("offset", 0)
+    except Exception: offset = 0
+    try:
+        res = requests.get(f"{TG_BASE}{tok}/getUpdates", params={"offset": offset, "timeout": 1, "allowed_updates": '["callback_query"]'}, timeout=8).json()
+        for upd in res.get("result", []):
+            offset = max(offset, upd["update_id"] + 1)
+            cb = upd.get("callback_query") or {}
+            data, cb_id, msg = cb.get("data", ""), cb.get("id"), cb.get("message") or {}
+            if not data.startswith(("ki_treffer_", "ki_fehlalarm_", "ki_test_")): continue
+            is_test = data.startswith("ki_test_")
+            is_hit = "treffer_" in data
+            ts_str = data.rsplit("_", 1)[-1]
+            status_lbl = ("🧪 Test: Treffer quittiert" if is_hit else "🧪 Test: Fehlalarm quittiert") if is_test else ("✅ Gespeichert: Echter Treffer (KI lernt)" if is_hit else "❌ Gespeichert: Fehlalarm (Negativ-Label)")
+            if not is_test:
+                try: evs = json.load(open(ev_f, encoding="utf-8"))
+                except Exception: evs = []
+                dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M")
+                s_new, e_new = (dt - timedelta(hours=6)).strftime("%Y-%m-%d %H:%M"), (dt + timedelta(hours=6)).strftime("%Y-%m-%d %H:%M")
+                evs = [e for e in evs if not (e[0] <= ts_str <= e[1])]
+                if is_hit: evs.append([s_new, e_new])
+                _atomic_json_write(ev_f, evs)
+                from . import trainer
+                trainer.run_pipeline_in_background()
+            requests.post(f"{TG_BASE}{tok}/answerCallbackQuery", json={"callback_query_id": cb_id, "text": status_lbl}, timeout=5)
+            if msg.get("chat", {}).get("id") and msg.get("message_id"):
+                requests.post(f"{TG_BASE}{tok}/editMessageReplyMarkup", json={"chat_id": msg["chat"]["id"], "message_id": msg["message_id"], "reply_markup": {"inline_keyboard": [[{"text": status_lbl, "callback_data": "done"}]]}}, timeout=5)
+        _atomic_json_write(off_f, {"offset": offset})
+    except Exception as err:
+        _LOGGER.debug(f"Telegram Poll Hinweis: {err}")

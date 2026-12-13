@@ -23,7 +23,7 @@
   * `__init__.py`: Haupt-Engine (`_berechne_ki_daten`). Lädt DWD-Radar (HDF5 via `h5py`+`pyproj`), 19-Member-Ensemble (ICON-D2 EPS), ECMWF, GFS, BrightSky-DWD-Warnungen. Nutzt `settings = dict(settings)`, damit manuelle Standard-Werte nie überschrieben werden.
   * `sensor.py`, `number.py`, `switch.py`, `select.py`, `button.py`, `helpers.py`, `database.py`, `config_flow.py`, `manifest.json` (`v2.0.1`).
 * **Speicherdateien (`/config/.storage/`):**
-  * `unwetter_ki_daten.db`: Tabelle `weather_data` mit exakten Spalten: `['time', 'sector', 'precipitation', 'soil_moisture_0', 'soil_moisture_7', 'icon_rain', 'ecmwf_rain', 'gfs_rain']` (**Wichtig:** Wind/Druck sind noch nicht in der DB!).
+  * `unwetter_ki_daten.db`: Tabelle `weather_data` mit exakten Spalten: `['time', 'sector', 'precipitation', 'soil_moisture_0', 'soil_moisture_7', 'icon_rain', 'ecmwf_rain', 'gfs_rain', 'wind_gusts', 'pressure_msl']` (**Wichtig:** Wind/Druck sind noch nicht in der DB!).
   * `unwetter_ki_settings.json` (feste Standard-Werte & `lock_*`-Schalter), `unwetter_ki_ki_justage.json` (7 KI-Empfehlungen), `unwetter_ki_lern_log.json`.
 
 ## 3. Aktive Lokale Entitäts-IDs (Standort Sünzhausen)
@@ -37,4 +37,4 @@
   1. [ERLEDIGT v2.1.0] `dashboard_vorlage.yaml` im HACS-Repo auf das kompakte 3-Spalten-Layout aktualisiert..
   2. [ERLEDIGT v2.1.0] Windböen (`wind_gusts`) & Luftdruck (`pressure_msl`) in `database.py`, `__init__.py`, `export_data.py` & `pipeline_wrapper.py` (8-Feature-Modell: `wind_gusts_max`, `pressure_drop_3h`) integriert..
   3. [ERLEDIGT v2.1.0] `_attr_has_entity_name = True` in `sensor.py`, `number.py`, `switch.py`, `select.py` & `button.py` gesetzt (`dashboard_vorlage.yaml` auf `_ORT_` bereinigt)..
-  4. Interaktive Telegram-Feedback-Buttons („Treffer“ / „Fehlalarm“) mit Listener für `gelernte_ereignisse.json` (~45–60 Min.).
+  4. [ERLEDIGT v2.1.0] Interaktive Telegram-Feedback-Buttons (`✅ Treffer` / `❌ Fehlalarm`) in `helpers.py` & 30s-Listener (`poll_telegram_feedback`) in `__init__.py` mit Auto-Retraining eingebaut..

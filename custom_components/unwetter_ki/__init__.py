@@ -7,10 +7,11 @@ import numpy as np
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.event import async_track_time_interval
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
 from . import ki_modell
 from .database import log_live_observation
-from .helpers import sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write
+from .helpers import sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "number", "select", "button", "switch"]
@@ -41,6 +42,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
     hass.data[DOMAIN][entry.entry_id] = {"coordinator": coordinator, "settings": settings}
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    async def _poll_tg(_now):
+        await hass.async_add_executor_job(poll_telegram_feedback, entry.data)
+    entry.async_on_unload(async_track_time_interval(hass, _poll_tg, timedelta(seconds=30)))
     return True
 
 def _get_radar_rain_rate(lat, lon):
