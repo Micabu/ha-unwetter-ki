@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
 from . import ki_modell
+from .database import log_live_observation
 from .helpers import sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write
 
 _LOGGER = logging.getLogger(__name__)
@@ -235,8 +236,15 @@ def _berechne_ki_daten(cfg_entry, settings):
                 sm_7 = float(b2.iloc[idx_now])
                 runoff = rain_3h_max * sm_0
                 
-                # Features in der exakten Trainings-Reihenfolge
-                features = [rain_1h_max, rain_3h_max, rain_6h_max, sm_0, sm_7, runoff]
+                press = col("pressure_msl")
+                gust_24h = float(w_gst.iloc[idx_now:idx_now+24].max()) if len(w_gst) > idx_now else 0.0
+                p_slice = press.iloc[max(0, idx_now-3):idx_now+24]
+                p_drop = float((p_slice.shift(3) - p_slice).clip(lower=0).max()) if len(p_slice) >= 4 else 0.0
+                try:
+                    log_live_observation(t[idx_now].strftime("%Y-%m-%dT%H:00"), name, float(p.iloc[idx_now]), sm_0, sm_7, float(p_icon.iloc[idx_now]), float(p_ecmwf.iloc[idx_now]), float(p_gfs.iloc[idx_now]), float(w_gst.iloc[idx_now]), float(press.iloc[idx_now]))
+                except Exception: pass
+                feat_map = {"rain_1h": rain_1h_max, "rain_3h": rain_3h_max, "rain_6h": rain_6h_max, "soil_moisture_0": sm_0, "soil_moisture_7": sm_7, "runoff_index": runoff, "wind_gusts_max": gust_24h, "pressure_drop_3h": p_drop}
+                features = [feat_map.get(k, 0.0) for k in m.get("features", ["rain_1h", "rain_3h", "rain_6h", "soil_moisture_0", "soil_moisture_7", "runoff_index"])]
                 
                 z = m["intercept"] + sum(c * (val - mean) / scale for val, mean, scale, c in zip(features, m["mean"], m["scale"], m["coef"]))
                 prob = 1 / (1 + math.exp(-max(-500, min(500, z))))
