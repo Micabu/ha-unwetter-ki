@@ -41,3 +41,10 @@
 
   5. [ERLEDIGT v2.2.0] KI-Booster (`rain_24h` + Regularisierung `C=0.1` -> **AUC 0.90**, 9/11 Treffer) & Dashboard-Umstellung auf frei skalierbares `type: sections` (3 Spalten).
 * **Ideen für v2.3.0:** Weitere historische Unwetterereignisse aus Freising/Sünzhausen über Telegram-Feedback oder Archiv nachpflegen (erhöht statistische Sicherheit bei >20 Events).
+
+## 5. Geplante Ausbaustufen für v2.3.0 (Roadmap)
+* **Telegram Wecker-Durchbruch & @Erwähnung:** Bei ROT-Alarm `@Benutzernamen` in der Telegram-Nachricht erwähnen (umgeht Gruppen-Stummschaltung) + optional kritischer Push über HA Companion App (`critical: 1` / `alarm_stream`, durchbricht „Nicht stören“).
+* **Weitere historische Ereignisse:** 10–15 zusätzliche Unwetter-/Hochwassertage (Raum Freising/Sünzhausen 2021–2026) in `gelernte_ereignisse.json` ergänzen.
+* **Pegelonline / HND Bayern:** Echte Pegelstände & Abfluss-Trends (Amper / Moosach / Isar) alle 15 Min. als Hydrologie-Bestätigung einbinden.
+* **Lokale Wetterstation (Ground Truth):** Optionalen HA-Regensensor direkt als Echtzeit-Trigger koppeln.
+* **24/7 Ausfallsicherheit:** Externer Heartbeat-Monitor (Dead-Man’s-Switch) + automatischer BrightSky-API-Fallback bei Open-Meteo-Ausfall.
