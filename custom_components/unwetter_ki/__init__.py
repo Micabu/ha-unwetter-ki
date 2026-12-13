@@ -311,6 +311,8 @@ def _berechne_ki_daten(cfg_entry, settings):
     frost_sp = "ROT" if tmin_v<=-2.0 else ("GELB" if tmin_v<=1.0 else "GRUEN")
     if glatt=="ROT" or wb_l[1]=="ROT" or hitze=="ROT": 
         ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
+        if glatt=="ROT": begr = f"Glatteis-Alarm: Akute Glatteis-/Eisregengefahr bei {t_akt}°C und Niederschlag ({max_r3h}mm/3h)!"
+        meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
     elif (glatt=="GELB" or wb_l[1]=="GELB" or hitze=="GELB" or frost_sp=="GELB") and ampel=="GRUEN": 
         ampel, titel = "GELB", "KI-VORALARM / AUFMERKSAMKEIT"
 
