@@ -18,7 +18,7 @@
 * **Repo 1 (`Micabu/suenzhausen-wetter` -> `/config/suenzhausen_ki/`):**
   * `index.html`, `sw.js`, `manifest.json`, `status.json`: GitHub-Pages-Web-App (alle 10 Min. aktualisiert).
   * `pipeline_wrapper.py` & `run_training_pipeline.py`: Asynchrone Trainings-Pipeline. Ruft `export_data.py`, `train.py` und `evaluate.py` auf, berechnet aus `model.json` + `unwetter_ki_settings.json` alle 7 Werte für `unwetter_ki_ki_justage.json` (unter Beachtung der 🔒-Sperren) und schreibt XAI-Logs in `unwetter_ki_lern_log.json`.
-  * `export_data.py`, `train.py`, `evaluate.py`: Exportiert SQLite-Daten nach `daten.csv`, trainiert Logistische Regression (Pure Numpy, **AUC 0.88**) und speichert Gewichte in `model.json` (Features: `rain_1h`, `rain_3h`, `rain_6h`, `soil_moisture_0`, `soil_moisture_7`, `runoff_index`).
+  * `export_data.py`, `train.py`, `evaluate.py`: Exportiert SQLite-Daten nach `daten.csv`, trainiert Logistische Regression (Pure Numpy, **AUC 0.88**) und speichert Gewichte in `model.json` (Features: `rain_1h`, `rain_3h`, `rain_6h`, `soil_moisture_0`, `soil_moisture_7`, `runoff_index`, `wind_gusts_max`, `pressure_drop_3h`).
 * **Repo 2 (`Micabu/ha-unwetter-ki` -> `/config/custom_components/unwetter_ki/` & Git-Klon `/homeassistant/ha-unwetter-ki/`):**
   * `__init__.py`: Haupt-Engine (`_berechne_ki_daten`). Lädt DWD-Radar (HDF5 via `h5py`+`pyproj`), 19-Member-Ensemble (ICON-D2 EPS), ECMWF, GFS, BrightSky-DWD-Warnungen. Nutzt `settings = dict(settings)`, damit manuelle Standard-Werte nie überschrieben werden.
   * `sensor.py`, `number.py`, `switch.py`, `select.py`, `button.py`, `helpers.py`, `database.py`, `config_flow.py`, `manifest.json` (`v2.0.1`).
