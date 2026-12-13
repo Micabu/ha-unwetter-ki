@@ -5,23 +5,24 @@ views:
   type: sections
   max_columns: 3
   sections:
-  - type: grid
-    title: 🚦 Status & KI-Steuerung
+  - title: 🚦 Status & KI-Steuerung
     cards:
-    - type: grid
-      columns: 2
-      square: false
-      cards:
-      - type: tile
-        entity: sensor.unwetter_ki_ORT_gesamt_ampel
-        name: Gesamt-Ampel
-        vertical: true
-        features_position: bottom
-      - type: tile
-        entity: sensor.unwetter_ki_ORT_letztes_ki_update_watchdog
-        name: Letztes Update
-        vertical: true
-        features_position: bottom
+    - type: tile
+      entity: sensor.unwetter_ki_ORT_gesamt_ampel
+      name: Gesamt-Ampel
+      vertical: true
+      features_position: bottom
+      grid_options:
+        columns: 6
+        rows: 2
+    - type: tile
+      entity: sensor.unwetter_ki_ORT_letztes_ki_update_watchdog
+      name: Letztes Update
+      vertical: true
+      features_position: bottom
+      grid_options:
+        columns: 6
+        rows: 2
     - type: entities
       title: 🧠 KI-Feinjustierung & Modell-Gewichte
       state_color: true
@@ -31,6 +32,9 @@ views:
       - number.unwetter_ki_ORT_gewichtung_gfs
       - switch.unwetter_ki_ORT_ki_auto_lernmodus
       - number.unwetter_ki_ORT_ki_empfindlichkeit
+      grid_options:
+        columns: 12
+        rows: auto
     - type: vertical-stack
       cards:
       - type: entities
@@ -81,8 +85,10 @@ views:
           color: green
           tap_action:
             action: toggle
-  - type: grid
-    title: ⛈ Gefahren & Verlauf
+      grid_options:
+        columns: 12
+        rows: auto
+  - title: ⛈ Gefahren & Verlauf
     cards:
     - type: vertical-stack
       cards:
@@ -198,6 +204,9 @@ views:
         - type: entity
           entity: switch.unwetter_ki_ORT_ki_sperre_sturm_alarm
           name: Sperre
+      grid_options:
+        columns: 12
+        rows: auto
     - type: statistics-graph
       entities:
       - entity: sensor.unwetter_ki_ORT_ki_regen_risiko
@@ -214,6 +223,9 @@ views:
       chart_type: line-stack
       stat_types:
       - max
+      grid_options:
+        columns: 12
+        rows: auto
     - type: vertical-stack
       cards:
       - type: statistics-graph
@@ -254,13 +266,18 @@ views:
         - max
         unit: km/h
         hide_legend: false
-  - type: grid
-    title: 🗺️ Karte, Test & Lern-Protokoll
+      grid_options:
+        columns: 12
+        rows: auto
+  - title: 🗺️ Karte, Test & Lern-Protokoll
     cards:
     - type: iframe
       title: 🗺️ Live-Wetterkarte (Regen, Windrichtung, Blitze, Hagel)
       url: https://ventusky.com
       aspect_ratio: 100%
+      grid_options:
+        columns: 12
+        rows: auto
     - color: state
       type: entities
       title: 🧪 Test & Wartung
@@ -292,6 +309,9 @@ views:
       - entity: number.unwetter_ki_ORT_gewichtung_gfs
         name: GFS Gewichtung (%)
       show_header_toggle: false
+      grid_options:
+        columns: 12
+        rows: auto
     - type: markdown
       title: 🧠 KI-Lern-Protokoll & Gütetest
       content: "**Letztes Training:** {{ states('sensor.unwetter_ki_ORT_ki_lern_protokoll')\
@@ -302,3 +322,6 @@ views:
       card_mod:
         style: "ha-card {\n  font-size: 10px;\n  --ha-card-header-font-size: calc(10px\
           \ * 1.5);\n}"
+      grid_options:
+        columns: 12
+        rows: auto
