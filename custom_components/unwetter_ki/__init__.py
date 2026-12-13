@@ -207,13 +207,13 @@ def _berechne_ki_daten(cfg_entry, settings):
                 s_i, e_i = idx_now + day_i*24, idx_now + (day_i+1)*24
                 if e_i <= len(t):
                     r_ic, r_ec, r_gf = float(p_icon.iloc[s_i:e_i].sum()), float(p_ecmwf.iloc[s_i:e_i].sum()), float(p_gfs.iloc[s_i:e_i].sum())
-                    r_ki = round((settings.get("gewicht_ecmwf",45)/100)*r_ec + (settings.get("gewicht_icon",35)/100)*r_ic + (settings.get("gewicht_gfs",20)/100)*r_gf, 1)
+                    w_ic, w_ec, w_gf = settings.get("gewicht_icon",70), settings.get("gewicht_ecmwf",20), settings.get("gewicht_gfs",10); w_s = max(1.0, w_ic + w_ec + w_gf); r_ki = round((w_ic*r_ic + w_ec*r_ec + w_gf*r_gf)/w_s, 1)
                     diff = max(r_ic, r_ec, r_gf) - min(r_ic, r_ec, r_gf)
                     konf = "Hoch" if diff < 4.0 else ("Mittel" if diff < 10.0 else "Unsicher")
                     forecast_5d.append({"tag": t[s_i].strftime("%a %d.%m."), "t_min": round(float(temp.iloc[s_i:e_i].min()), 1), "t_max": round(float(temp.iloc[s_i:e_i].max()), 1), "regen_ki": r_ki, "konfidenz": konf, "boeen": round(float(w_gst.iloc[s_i:e_i].max()), 0), "wind_max": round(float(w_spd.iloc[s_i:e_i].max()), 0), "uv_max": round(float(uv.iloc[s_i:e_i].max()), 1), "verdunstung": round(float(et0.iloc[s_i:e_i].sum()), 1), "boden_prozent": min(100, max(0, round((float(b1.iloc[s_i:e_i].mean())/0.42)*100)))})
 
         vals = list(m_werte.values())
-        r3h = max(vals) if "Vorsichtig" in settings["strategie"] else (sorted(vals)[1] if "Konservativ" in settings["strategie"] else round((settings.get("gewicht_icon",45)/100)*m_werte["icon_d2"] + (settings.get("gewicht_ecmwf",35)/100)*m_werte["ecmwf_ifs025"] + (settings.get("gewicht_gfs",20)/100)*m_werte["gfs_seamless"], 1))
+        r3h = max(vals) if "Vorsichtig" in settings["strategie"] else (sorted(vals)[1] if "Konservativ" in settings["strategie"] else round((settings.get("gewicht_icon",70)*m_werte["icon_d2"] + settings.get("gewicht_ecmwf",20)*m_werte["ecmwf_ifs025"] + settings.get("gewicht_gfs",10)*m_werte["gfs_seamless"]) / max(1.0, settings.get("gewicht_icon",70)+settings.get("gewicht_ecmwf",20)+settings.get("gewicht_gfs",10)), 1))
         # --- LIVE-MODELL AUS model.json LADEN ---
         sc = [0.0, 0.0]
         try:

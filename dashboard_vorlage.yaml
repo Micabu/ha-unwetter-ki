@@ -5,8 +5,9 @@ views:
   type: sections
   max_columns: 3
   sections:
-  - title: 🚦 Status & KI-Steuerung
-    cards:
+  - cards:
+    - type: heading
+      heading: 🚦 Status & KI-Steuerung
     - type: tile
       entity: sensor.unwetter_ki_ORT_gesamt_ampel
       name: Gesamt-Ampel
@@ -88,8 +89,10 @@ views:
       grid_options:
         columns: 12
         rows: auto
-  - title: ⛈ Gefahren & Verlauf
-    cards:
+    column_span: 3
+  - cards:
+    - type: heading
+      heading: ⛈ Gefahren & Verlauf
     - type: vertical-stack
       cards:
       - type: markdown
@@ -269,8 +272,38 @@ views:
       grid_options:
         columns: 12
         rows: auto
-  - title: 🗺️ Karte, Test & Lern-Protokoll
-    cards:
+    - type: history-graph
+      title: '📈 Verlauf: Modell-Gewichte & KI-Justage'
+      hours_to_show: 168
+      refresh_interval: 60
+      grid_options:
+        columns: 12
+        rows: auto
+      entities:
+      - entity: number.unwetter_ki_ORT_gewichtung_icon_d2
+        name: ICON-D2 Gewicht
+      - entity: number.unwetter_ki_ORT_gewichtung_ecmwf
+        name: ECMWF Gewicht
+      - entity: number.unwetter_ki_ORT_gewichtung_gfs
+        name: GFS Gewicht
+      - entity: sensor.unwetter_ki_ORT_ki_justage_bodensattigung_3
+        name: KI Bodensättigung
+      - entity: sensor.unwetter_ki_ORT_ki_justage_boden_verkrustung_3
+        name: KI Verkrustung
+      - entity: sensor.unwetter_ki_ORT_ki_justage_regen_hinweis_3h_3
+        name: KI Regen-Hinweis 3h
+      - entity: sensor.unwetter_ki_ORT_ki_justage_starkregen_1h_3
+        name: KI Starkregen 1h
+      - entity: sensor.unwetter_ki_ORT_ki_justage_dauerregen_3h_3
+        name: KI Dauerregen 3h
+      - entity: sensor.unwetter_ki_ORT_ki_justage_sturm_hinweis_2
+        name: KI Sturm-Hinweis
+      - entity: sensor.unwetter_ki_ORT_ki_justage_sturm_alarm_3
+        name: KI Sturm-Alarm
+    column_span: 3
+  - cards:
+    - type: heading
+      heading: 🗺️ Karte, Test & Lern-Protokoll
     - type: iframe
       title: 🗺️ Live-Wetterkarte (Regen, Windrichtung, Blitze, Hagel)
       url: https://ventusky.com
@@ -323,5 +356,6 @@ views:
         style: "ha-card {\n  font-size: 10px;\n  --ha-card-header-font-size: calc(10px\
           \ * 1.5);\n}"
       grid_options:
-        columns: 12
+        columns: 18
         rows: auto
+    column_span: 2

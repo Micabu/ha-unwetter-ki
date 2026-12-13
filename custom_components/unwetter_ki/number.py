@@ -39,7 +39,8 @@ class UnwetterKiNumber(NumberEntity):
     @property
     def native_value(self): 
         # Standardwert 1 für Datum, 50 für die anderen Regler
-        default = 1.0 if self._key in ["test_tag", "test_monat"] else 50.0
+        defaults = {"test_tag": 1.0, "test_monat": 1.0, "gewicht_icon": 70.0, "gewicht_ecmwf": 20.0, "gewicht_gfs": 10.0}
+        default = defaults.get(self._key, 50.0)
         return self._settings.get(self._key, default)
 
     async def async_set_native_value(self, value: float):
