@@ -48,3 +48,22 @@
 * **Pegelonline / HND Bayern:** Echte Pegelstände & Abfluss-Trends (Amper / Moosach / Isar) alle 15 Min. als Hydrologie-Bestätigung einbinden.
 * **Lokale Wetterstation (Ground Truth):** Optionalen HA-Regensensor direkt als Echtzeit-Trigger koppeln.
 * **24/7 Ausfallsicherheit:** Externer Heartbeat-Monitor (Dead-Man’s-Switch) + automatischer BrightSky-API-Fallback bei Open-Meteo-Ausfall.
+
+## 5. Detaillierter Bauplan & Arbeitsauftrag für v2.3.0 (Nächste Session)
+* **Aktueller Stand:** v2.2.0 ist live auf `main` (Tag `v2.2.0`), ML-Modell erreicht **AUC = 0.90** (7 Features: `rain_1h`, `rain_3h`, `rain_24h`, `soil_moisture_0`, `runoff_index`, `wind_gusts_max`, `pressure_drop_3h`, Regularisierung `C=0.1`). Dashboard läuft im 3-Spalten-`sections`-Layout inkl. Verlaufs-Diagramm.
+* **Wichtige Einschränkung:** KEINE Anbindung eines lokalen HA-Regensensors (wurde explizit abgewählt). KEIN kostenpflichtiges Pushover.
+* **Arbeitspaket A – Web-App (`Micabu/suenzhausen-wetter` -> `index.html` & `__init__.py` -> `status.json`):**
+  1. **Waldbrandgefahr im Gefahrenindex:** Die bestehende 5-stufige Waldbrandgefahr (`wb_l`) aus `__init__.py` mit in `status.json` übergeben und als 6. Kachel (`🔥 Waldbrandgefahr`) mit farbigem Balken im Gefahrenindex von `index.html` anzeigen.
+  2. **Rollende 7-Tage-Vorhersage im Meteoblue-Stil (5 Karten gleichzeitig sichtbar):**
+     * Open-Meteo in `__init__.py` auf `forecast_days: 7` erweitern und `sunshine_duration` mit abfragen.
+     * In `status.json` unter `forecast_7d` 7 rollende Tage (ab heute) inklusive Tagessummen (**Min/Max-Temp**, **Windgeschwindigkeit & -richtung**, **Böen**, **Niederschlag**, **erwartete Sonnenstunden**, **Luftdruck hPa**, **Bodenfeuchte %**, **KI-Treffsicherheit** als 4-Balken-Indikator aus Modell-Streuung + KI-MOS-Abgleich) sowie die zugehörigen **stündlichen Verläufe** (`hourly`: `time`, `temp`, `dew`, `humidity`, `precip`, `precip_prob`, `wind`, `gusts`, `wind_dir`, `pressure`) übergeben.
+     * In `index.html` oben eine rollende Leiste mit **5 sichtbaren Tages-Karten** (plus `<` / `>` Blättern über alle 7 Tage), Hover-Tooltips auf allen Symbolen/Balken, und darunter den interaktiven **Tagesverlauf (umschaltbar 1h / 3h)**, der beim Klick auf eine Tages-Karte sofort auf den gewählten Tag umschaltet.
+  3. **KI-MOS-Abgleich (Bias-Korrektur):** In `export_data.py` / `pipeline_wrapper.py` laufend Vorhersagen (`icon_rain`, `ecmwf_rain`, `gfs_rain`) gegen echte Messungen (`precipitation`) aus `unwetter_ki_daten.db` vergleichen und Modell-Trefferquoten/Korrekturfaktoren in `status.json` bereitstellen.
+* **Arbeitspaket B – Alarmierung (Kostenlos & zuverlässig):**
+  * Bei **ROT-Alarm** in `helpers.py` konfigurierbare **Telegram-`@Benutzernamen`** mit in die Alarmmeldung schreiben (umgeht Gruppen-Stummschaltung als persönliche Erwähnung).
+  * Zusätzlich optionaler kritischer Push über die kostenlose **Home Assistant Companion App** (`notify.mobile_app_...` mit `data: {"push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}}}` für iOS bzw. `{"ttl": 0, "priority": "high", "channel": "alarm_stream"}` für Android), um „Nicht stören“ zu durchbrechen.
+* **Arbeitspaket C – Hydrologie, Region & 24/7-Ausfallsicherheit:**
+  * **Pegelonline / HND Bayern:** Pegelstände (Amper / Moosach / Isar) **ausschließlich** als Vorbelastungs-/Rückstau-Indikator vor dem Regen oder als Oberlauf-Welle einbinden (niemals als verzögerter Starkregen-Trigger!).
+  * **Regionale Warnungs-Dichte:** Vermehrte DWD-Warnungen in den Nachbarlandkreisen (BrightSky-Umkreisabfrage) als zusätzlichen Vorlauf-Indikator bewerten.
+  * **Weitere Trainingsereignisse:** 10–15 weitere historische Unwetter-/Hochwassertage im Raum Freising/Sünzhausen (2021–2026) in `gelernte_ereignisse.json` ergänzen.
+  * **24/7 Ausfallsicherheit:** Optionaler externer Heartbeat-Ping (z. B. Healthchecks.io) + automatischer BrightSky-API-Fallback in `__init__.py`, falls Open-Meteo nicht erreichbar ist.
