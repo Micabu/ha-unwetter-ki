@@ -79,62 +79,56 @@ def _lade_json(pfad, default):
     except Exception:
         return default
 
-def _get_radar_rain_rate(lat, lon):
+RADAR_MAX_ALTER_MIN = 120  # älteres Radarbild gilt als Ausfall
+
+def _get_radar_punkte(punkte):
+    """DWD-RADOLAN RW (Stundensumme mm) EINMAL laden und für mehrere Punkte auswerten.
+    punkte: {name: (lat, lon)} -> ({name: mm/h}, ok). Rückwärtstest: lokale Zellen (01.09.2024,
+    13,5 mm/h) sehen nur das Radar, deshalb jetzt für alle Nah-Punkte statt nur Sünzhausen."""
     url = "https://opendata.dwd.de/weather/radar/radolan/rw/"
+    werte = {n: 0.0 for n in punkte}
     try:
-        # FIX K3: Importe im try, fehlendes h5py/pyproj = Radar aus statt Abbruch
         import h5py
         from pyproj import Proj
         r = requests.get(url, timeout=15)
         r.raise_for_status()
-        dateien = re.findall(r'href="([^"]+\.hdf5)"', r.text)
+        dateien = sorted(re.findall(r'href="([^"]+\.hdf5)"', r.text), reverse=True)
         if not dateien:
-            return 0.0, False
-        dateien.sort(reverse=True)
-        neueste = dateien[0]
-        
-        fr = requests.get(url + neueste, timeout=45)
+            return werte, False
+        fr = requests.get(url + dateien[0], timeout=45)
         fr.raise_for_status()
-        
         with h5py.File(io.BytesIO(fr.content), 'r') as hdf:
             data = hdf['dataset1/data1/data'][()]
-            what = hdf['dataset1/data1/what'].attrs
-            where = hdf['where'].attrs
-            
-            gain = what.get('gain', 0.1)
-            offset = what.get('offset', 0.0)
-            nodata = int(what.get('nodata', 65535))
-            undetect = int(what.get('undetect', 0))
-            
-            projdef = where.get('projdef').decode('utf-8')
-            xscale = where.get('xscale', 1000.0)
-            yscale = where.get('yscale', 1000.0)
-            
-            ul_lon = where.get('UL_lon', 1.0)
-            ul_lat = where.get('UL_lat', 56.0)
-            
-            proj = Proj(projdef)
-            ul_x, ul_y = proj(ul_lon, ul_lat)
-            x, y = proj(lon, lat)
-            
-            col = int((x - ul_x) / xscale)
-            row = int((ul_y - y) / yscale)
-            
+            what, where = hdf['dataset1/data1/what'].attrs, hdf['where'].attrs
+            # Aktualität prüfen (ODIM: /what date+time), falls vorhanden
+            try:
+                w0 = hdf['what'].attrs
+                _s = lambda v: v.decode() if isinstance(v, bytes) else str(v)
+                ts = datetime.strptime(_s(w0['date']) + _s(w0['time'])[:4], "%Y%m%d%H%M")
+                if (datetime.utcnow() - ts).total_seconds() > RADAR_MAX_ALTER_MIN * 60:
+                    _LOGGER.warning("Radarbild veraltet (%s UTC)", ts)
+                    return werte, False
+            except Exception:
+                pass
+            gain, offset = what.get('gain', 0.1), what.get('offset', 0.0)
+            nodata, undetect = int(what.get('nodata', 65535)), int(what.get('undetect', 0))
+            pd_ = where.get('projdef')
+            proj = Proj(pd_.decode('utf-8') if isinstance(pd_, bytes) else pd_)
+            xscale, yscale = where.get('xscale', 1000.0), where.get('yscale', 1000.0)
+            ul_x, ul_y = proj(where.get('UL_lon', 1.0), where.get('UL_lat', 56.0))
             ysize, xsize = data.shape
-            
-            if 0 <= row < ysize and 0 <= col < xsize:
-                patch_raw = data[max(0, row-1):row+2, max(0, col-1):col+2]
-                valid_mask = (patch_raw != nodata) & (patch_raw != undetect) & (patch_raw > 0)
-                
-                if valid_mask.any():
-                    max_raw = np.max(patch_raw[valid_mask])
-                    mm = max_raw * gain + offset
-                    return float(mm), True
-                return 0.0, True
-            return 0.0, True
+            for name, (lat, lon) in punkte.items():
+                x, y = proj(lon, lat)
+                col, row = int((x - ul_x) / xscale), int((ul_y - y) / yscale)
+                if 0 <= row < ysize and 0 <= col < xsize:
+                    patch = data[max(0, row-1):row+2, max(0, col-1):col+2]
+                    ok = (patch != nodata) & (patch != undetect) & (patch > 0)
+                    if ok.any():
+                        werte[name] = round(float(np.max(patch[ok]) * gain + offset), 1)
+        return werte, True
     except Exception as e:
         _LOGGER.error(f"Radar Fehler: {e}")
-        return 0.0, False
+        return werte, False
 
 def _get_hydro_und_umkreis(lat, lon):
     cf = "/config/.storage/unwetter_ki_hydro_cache.json"
@@ -206,7 +200,9 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     # FIX K3: Variablen, die sonst nur im Sünzhausen-Durchlauf entstehen, vorbelegen (Punkt darf ausfallen)
     mos_data = {"bias": {}, "treffer_quote": {}}
     # FIX K4: live_data/radar_ok/Heimwerte vor der Schleife anlegen (Brightsky liefert kein "current")
-    live_data, radar_ok = {}, False
+    live_data = {}
+    # Radar einmal für alle Nah-Punkte (Fernring nur Modelle)
+    radar_mm, radar_ok = _get_radar_punkte({n: ll for n, ll in punkte.items() if not n.startswith("Fern")})
     home_press_now, home_press_3h, home_wind_now = 1013.0, 1013.0, 0.0
     jetzt = pd.Timestamp.now().floor("h")
     for name, (plat, plon) in punkte.items():
@@ -223,8 +219,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         # --- LIVE DATEN & RADAR ABRUFEN ---
         if name == cfg_entry[CONF_ORT]:
             live_data = dict(res.get("current") or {})
-            # Radar auch im Brightsky-Fallback abfragen
-            radar_rain, radar_ok = _get_radar_rain_rate(plat, plon)
+            radar_rain = radar_mm.get(name, 0.0)
             if radar_rain > 0.1:
                 live_data["precipitation"] = radar_rain
                 
@@ -351,7 +346,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         boeen, c_max = float(w_gst[idx_now:idx_now+3].max()), float(cape.iloc[idx_now:idx_now+3].max())
         # FIX K1: CAPE-Maximum über alle Punkte übernehmen (vorher blieb max_cape immer 0 -> Hagel/Gewitter-Pfad tot)
         max_cape = max(max_cape, c_max)
-        r1h_sek = round(max(float(p.iloc[idx_now:idx_now+3].max()), float(live_data.get("precipitation", 0.0)) if name == cfg_entry[CONF_ORT] else 0.0), 1); r3h = max(r3h, r1h_sek); orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_24h_mm": r24, "regen_1h_mm": r1h_sek, "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
+        r1h_sek = round(max(float(p.iloc[idx_now:idx_now+3].max()), float(radar_mm.get(name, 0.0))), 1); r3h = max(r3h, r1h_sek); orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_24h_mm": r24, "regen_1h_mm": r1h_sek, "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
     max_saett = max((v["bodensaettigung_prozent"] for v in orte_erg.values()), default=0)
     max_boeen = max((v["boeen_kmh"] for v in orte_erg.values()), default=0)
     max_r3h = max((v["regen_3h_mm"] for v in orte_erg.values()), default=0)
@@ -492,7 +487,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station_status": {"radar": radar_ok, "weihstephan": l_temp is not None, "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
+        "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": l_temp is not None, "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": _lade_json("/config/.storage/unwetter_ki_lern_log.json", {}), "ki_justage": _lade_json("/config/.storage/unwetter_ki_ki_justage.json", {})
     }
     github_upload(cfg_entry, status)

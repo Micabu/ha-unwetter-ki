@@ -78,7 +78,33 @@ def brightsky():
                          "relative_humidity": 75, "pressure_msl": 1010.0, "sunshine": 0} for x in t]}
 
 
-def make_get(om="ok", bs="ok", cape=0.0, regen=0.0, boden=0.30):
+RADAR_PROJ = "+proj=stere +lat_0=90 +lat_ts=60 +lon_0=10 +a=6378137 +b=6356752.3142451802 +units=m +no_defs"
+
+
+def radar_hdf5(punkte_mm, alter_min=10):
+    """Synthetisches RADOLAN-RW-HDF5 (ODIM-Aufbau) mit Regen an bestimmten Punkten (Rohwert = mm*10)."""
+    import io, h5py, numpy as np
+    from pyproj import Proj
+    proj, ul_lon, ul_lat = Proj(RADAR_PROJ), 3.6, 55.8
+    ul_x, ul_y = proj(ul_lon, ul_lat)
+    data = np.zeros((1200, 1100), dtype=np.uint16)
+    for (lat, lon), mm in punkte_mm.items():
+        x, y = proj(lon, lat)
+        data[int((ul_y - y) / 1000), int((x - ul_x) / 1000)] = int(mm * 10)
+    ts = datetime.utcnow() - timedelta(minutes=alter_min)
+    buf = io.BytesIO()
+    with h5py.File(buf, "w") as f:
+        f.create_dataset("dataset1/data1/data", data=data)
+        w = f["dataset1/data1"].create_group("what").attrs
+        w["gain"], w["offset"], w["nodata"], w["undetect"] = 0.1, 0.0, 65535, 0
+        g = f.create_group("where").attrs
+        g["projdef"], g["xscale"], g["yscale"] = RADAR_PROJ.encode(), 1000.0, 1000.0
+        g["UL_lon"], g["UL_lat"] = ul_lon, ul_lat
+        f.create_group("what").attrs.update({"date": ts.strftime("%Y%m%d").encode(), "time": ts.strftime("%H%M%S").encode()})
+    return buf.getvalue()
+
+
+def make_get(om="ok", bs="ok", cape=0.0, regen=0.0, boden=0.30, radar=None):
     """om/bs: 'ok' | 'down' (Exception) | 'http500' | 'html' (kein JSON)."""
     def fehler(art):
         if art == "down":
@@ -97,7 +123,13 @@ def make_get(om="ok", bs="ok", cape=0.0, regen=0.0, boden=0.30):
         if "brightsky" in url:
             return Resp({"alerts": []})
         if "opendata.dwd" in url:
-            raise ConnectionError("Radar aus")
+            if radar is None:
+                raise ConnectionError("Radar aus")
+            if url.endswith(".hdf5"):
+                r = Resp({}, 200, "")
+                r.content = radar
+                return r
+            return Resp({}, 200, '<a href="raa01-rw_10000-2612152250-dwd---bin.hdf5">x</a>')
         return Resp({}, 200, "")
     return get
 
@@ -196,6 +228,26 @@ class TestBodenUndDauerregen(Basis):
     def test_kein_dauerregen_bei_trockenem_boden(self):
         st = self.lauf(regen=2.0, boden=0.30)
         self.assertFalse(st["ki_begruendung"].startswith("Dauerregen"))
+
+
+class TestRadar(Basis):
+    def test_lokale_zelle_am_sektorpunkt_loest_aus(self):
+        # 13,5 mm/h nur am Sektor West (wie 01.09.2024), Modelle trocken, Boden voll
+        st = self.lauf(boden=0.44, radar=radar_hdf5({(48.4250, 11.6250): 13.5}))
+        self.assertTrue(st["station_status"]["radar"])
+        self.assertEqual(st["radar_punkte_mm_h"]["Sektor West (Viehhausen)"], 13.5)
+        self.assertEqual(st["trichter_vergleich"]["Sektor West (Viehhausen)"]["regen_1h_mm"], 13.5)
+        self.assertEqual(st["ampel"], "ROT")                   # voller Boden: Schwelle 12 mm/h
+        self.assertNotIn("Fern NW (Pfaffenhofen)", st["radar_punkte_mm_h"])
+
+    def test_heim_radar_in_live(self):
+        st = self.lauf(radar=radar_hdf5({(48.4235, 11.6885): 4.2}))
+        self.assertEqual(st["live"]["rain"], 4.2)
+
+    def test_veraltetes_radar_gilt_als_ausfall(self):
+        st = self.lauf(boden=0.44, radar=radar_hdf5({(48.4250, 11.6250): 13.5}, alter_min=300))
+        self.assertFalse(st["station_status"]["radar"])
+        self.assertEqual(st["radar_punkte_mm_h"]["Sektor West (Viehhausen)"], 0.0)
 
 
 class TestK5Datenablage(Basis):
