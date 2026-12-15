@@ -384,6 +384,17 @@ def _berechne_ki_daten(cfg_entry, settings):
     f_txt = "Frostgefahr" if frost_sp!="GRUEN" else "Kein Frost"
     gefahren_check = {"glatteis": {"stufe": glatt, "text": gl_txt}, "uv": {"stufe": uv_l[1], "text": f"UV {uv_v} · {uv_l[0]}"}, "waldbrand": {"stufe": wb_l[1], "text": f"{wb_l[0]} ({trock_d}d trocken, Boden {max_saett}%)"}, "hitze": {"stufe": hitze, "text": f"{t_akt}°C · {h_txt}"}, "spaetfrost": {"stufe": frost_sp, "text": f"Min {tmin_v}°C · {f_txt}"}}
     mod_hits = sum(1 for v in mod_detail.values() if v >= 0.2)
+    def _ml_sub(fn, fmap):
+        try:
+            mp = "/config/custom_components/unwetter_ki/" + fn
+            if not os.path.exists(mp): return 0
+            md = json.load(open(mp, encoding="utf-8"))
+            z = md["intercept"] + sum(c * (fmap.get(k, 0.0) - mn) / sc for k, mn, sc, c in zip(md["features"], md["mean"], md["scale"], md["coef"]))
+            return min(100, round((1 / (1 + math.exp(-max(-500, min(500, z))))) * 100))
+        except Exception: return 0
+    _fm = {"wind_gusts_max": max_boeen, "pressure_drop_3h": max(0.0, round(press_drop, 1)), "rain_3h": max_r3h, "convective_burst": max_1h * (1.0 if jetzt.month in [4,5,6,7,8,9] else 0.0), "soil_moisture_0": max_saett}
+    ki_sturm_pct = _ml_sub("model_sturm.json", _fm) if max_boeen >= 45 else 0
+    ki_hagel_pct = _ml_sub("model_hagel.json", _fm) if (max_cape >= 600 or (jetzt.month in [4,5,6,7,8,9] and max_1h >= 5.0)) else 0
     ki_regen_prob = max(max_eps_prob, min(100, round((float(agrar.get("regen_prob_3h", 0)) * 0.4) + ((mod_hits / 3.0) * 100 * 0.6))))
     if max_r3h >= 0.3 and ki_regen_prob < 65: ki_regen_prob = 75
     # --- LIVE DATEN SICHER LADEN ---
@@ -421,7 +432,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "forecast_7d": forecast_7d, "ki_mos": mos_data, "chart_24h": chart_24h,
-        "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": min(100, round((max_boeen/95)*100)), "hagel_prozent": 65 if max_cape>=1500 else (35 if max_cape>=800 else 0), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": min(100, round((wb_p/5.0)*100))},
+        "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": min(100, round((wb_p/5.0)*100))},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
