@@ -1,3 +1,4 @@
+from .const import CONF_HEARTBEAT_URL
 import logging, base64, json, time, tarfile, io, re
 from datetime import datetime, timedelta
 import requests, pandas as pd
