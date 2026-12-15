@@ -1,0 +1,199 @@
+"""Offline-Tests für die Review-Fixes K1-K5 (ohne Home Assistant, alle APIs gemockt).
+
+ACHTUNG: Löscht /config/.storage und /config/unwetter_ki_daten! NUR in einer Sandbox, NIE auf dem Pi.
+Aufruf (Sandbox/Container mit leerem /config):
+    UNWETTER_TEST_SANDBOX=1 python3 -m unittest tests/test_review_fixes.py -v
+Mit KOMP_SRC=/pfad/zu/custom_components lässt sich ein anderer Stand testen.
+"""
+import json, os, shutil, sys, types, unittest
+from datetime import datetime, timedelta
+from unittest import mock
+
+import pandas as pd
+
+KOMP_SRC = os.environ.get("KOMP_SRC", os.path.join(os.path.dirname(__file__), "..", "custom_components"))
+CFG = "/config"
+STORE, DATEN = f"{CFG}/.storage", f"{CFG}/unwetter_ki_daten"
+if os.environ.get("UNWETTER_TEST_SANDBOX") != "1" or os.path.exists(f"{STORE}/core.config_entries"):
+    raise SystemExit("Abbruch: Tests nur in einer Sandbox (UNWETTER_TEST_SANDBOX=1, kein echtes Home Assistant).")
+
+
+def _stub_homeassistant():
+    """Minimaler Ersatz für die HA-Module, die __init__.py importiert."""
+    mods = {n: types.ModuleType(n) for n in ["homeassistant", "homeassistant.core", "homeassistant.config_entries",
+                                             "homeassistant.helpers", "homeassistant.helpers.update_coordinator",
+                                             "homeassistant.helpers.event"]}
+    mods["homeassistant.core"].HomeAssistant = object
+    mods["homeassistant.config_entries"].ConfigEntry = object
+    mods["homeassistant.helpers.update_coordinator"].DataUpdateCoordinator = object
+    mods["homeassistant.helpers.update_coordinator"].UpdateFailed = Exception
+    mods["homeassistant.helpers.event"].async_track_time_interval = lambda *a, **k: None
+    sys.modules.update(mods)
+
+
+_stub_homeassistant()
+sys.path.insert(0, os.path.abspath(KOMP_SRC))
+import unwetter_ki as uk          # noqa: E402
+from unwetter_ki import helpers   # noqa: E402
+
+CFG_ENTRY = {"ort": "Sünzhausen", "latitude": 48.4235, "longitude": 11.6885, "radius_km": 2.5,
+             "telegram_token": "TEST", "telegram_chat_id": "1"}
+
+
+class Resp:
+    def __init__(self, data=None, status=200, text=""):
+        self._d, self.status_code, self.text = data, status, text
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise Exception(f"HTTP {self.status_code}")
+
+    def json(self):
+        if self._d is None:
+            raise ValueError("kein JSON")
+        return self._d
+
+
+def _stunden():
+    start = pd.Timestamp.now().floor("h") - pd.Timedelta(hours=48)
+    return [start + pd.Timedelta(hours=i) for i in range(48 + 7 * 24)]
+
+
+def open_meteo(cape=0.0, regen=0.0):
+    t = _stunden()
+    n = len(t)
+    h = {"time": [x.strftime("%Y-%m-%dT%H:%M") for x in t], "temperature_2m": [15.0] * n, "dew_point_2m": [10.0] * n,
+         "precipitation": [regen] * n, "soil_moisture_0_to_7cm": [0.30] * n, "soil_moisture_7_to_28cm": [0.30] * n,
+         "wind_speed_10m": [10.0] * n, "wind_direction_10m": [270.0] * n, "wind_gusts_10m": [30.0] * n, "cape": [cape] * n,
+         "uv_index": [2.0] * n, "et0_fao_evapotranspiration": [0.1] * n, "precipitation_probability": [20] * n,
+         "relative_humidity_2m": [70] * n, "pressure_msl": [1015.0] * n, "sunshine_duration": [0] * n}
+    return {"hourly": h, "current": {"temperature_2m": 15.0, "precipitation": 0.0, "pressure_msl": 1012.0,
+                                     "wind_speed_10m": 10.0, "wind_gusts_10m": 30.0}}
+
+
+def brightsky():
+    t = _stunden()
+    return {"weather": [{"timestamp": x.strftime("%Y-%m-%dT%H:%M:00+01:00"), "temperature": 12.0, "dew_point": 8.0,
+                         "precipitation": 0.0, "wind_speed": 12.0, "wind_direction": 250, "wind_gust": 25.0,
+                         "relative_humidity": 75, "pressure_msl": 1010.0, "sunshine": 0} for x in t]}
+
+
+def make_get(om="ok", bs="ok", cape=0.0, regen=0.0):
+    """om/bs: 'ok' | 'down' (Exception) | 'http500' | 'html' (kein JSON)."""
+    def fehler(art):
+        if art == "down":
+            raise ConnectionError("Timeout")
+        return Resp(None, 500) if art == "http500" else Resp(None, 200, "<html>")
+
+    def get(url, params=None, timeout=None, **kw):
+        if "open-meteo" in url:
+            if om != "ok":
+                return fehler(om)
+            if params and "models" in params:
+                return Resp({"hourly": {}})
+            return Resp(open_meteo(cape, regen))
+        if "brightsky" in url and "/weather" in url:
+            return fehler(bs) if bs != "ok" else Resp(brightsky())
+        if "brightsky" in url:
+            return Resp({"alerts": []})
+        if "opendata.dwd" in url:
+            raise ConnectionError("Radar aus")
+        return Resp({}, 200, "")
+    return get
+
+
+class Basis(unittest.TestCase):
+    def setUp(self):
+        for d in (STORE, DATEN):
+            shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(STORE)
+        self.posts = []
+        self.patches = [mock.patch("requests.post", side_effect=lambda *a, **k: (self.posts.append(k.get("json")), Resp({}))[1]),
+                        mock.patch("time.sleep", lambda s: None)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def lauf(self, settings=None, **kw):
+        s = settings if settings is not None else self.settings()
+        with mock.patch("requests.get", side_effect=make_get(**kw)):
+            return uk._berechne_ki_daten(CFG_ENTRY, s)
+
+    @staticmethod
+    def settings(**extra):
+        s = {"boden_schwelle": 80.0, "boden_trocken": 22.0, "regen_hinweis": 10.0, "regen_1h_alarm": 20.0,
+             "regen_alarm": 28.0, "sturm_hinweis": 60.0, "sturm_alarm": 85.0, "spritz_wind": 15.0,
+             "empfindlichkeit": 50.0, "strategie": "KI-Gewichtet", "auto_ki": "Aktiv (Guardrails)", "design": "Dunkel",
+             "test_alarm_aktiv": False}
+        s.update(extra)
+        return s
+
+
+class TestK1Cape(Basis):
+    def test_cape_fliesst_in_hagel_und_blitz(self):
+        st = self.lauf(cape=2000.0, regen=1.5)
+        gi = st["gefahren_index"]
+        self.assertEqual(gi["blitz_gewitter_prozent"], 80)
+        self.assertGreaterEqual(gi["hagel_prozent"], 65)
+        self.assertEqual(st["ampel"], "ROT")          # hagel_alarm: CAPE>=1500 und r3h>=3
+
+    def test_ohne_cape_null(self):
+        self.assertEqual(self.lauf(cape=0.0)["gefahren_index"]["blitz_gewitter_prozent"], 0)
+
+
+class TestK2TestAlarm(Basis):
+    def test_nur_einmal_und_basiswerte_bleiben(self):
+        heute = datetime.now()
+        json.dump({"boden_schwelle_ki": 60.0, "regen_alarm_ki": 15.0}, open(f"{STORE}/unwetter_ki_ki_justage.json", "w"))
+        ref = self.settings(test_alarm_aktiv=True, test_tag=heute.day, test_monat=heute.month)
+        for _ in range(3):
+            self.lauf(settings=ref)
+        tests = [p for p in self.posts if p and "JÄHRLICHER TEST-ALARM" in p.get("text", "")]
+        entw = [p for p in self.posts if p and "ENTWARNUNG" in p.get("text", "")]
+        self.assertEqual(len(tests), 1)
+        self.assertEqual(len(entw), 0)
+        self.assertEqual(ref["letzter_test_alarm"], heute.strftime("%d.%m.%Y"))
+        gespeichert = json.load(open(f"{STORE}/unwetter_ki_settings.json"))
+        self.assertEqual(gespeichert["boden_schwelle"], 80.0)   # nicht der KI-Wert 60
+        self.assertEqual(gespeichert["regen_alarm"], 28.0)
+
+
+class TestK3K4Ausfall(Basis):
+    def test_open_meteo_down_brightsky_fallback(self):
+        for art in ("down", "http500", "html"):
+            with self.subTest(art=art):
+                st = self.lauf(om=art)
+                self.assertEqual(len(st["trichter_vergleich"]), 9)
+                self.assertEqual(st["live"]["pressure"], 1010.0)   # Heim-Druck aus Brightsky, kein NameError
+
+    def test_alles_down_liefert_trotzdem_status(self):
+        st = self.lauf(om="down", bs="down")
+        self.assertEqual(st["trichter_vergleich"], {})
+        self.assertIn(st["ampel"], ("GRUEN", "GELB", "ROT"))
+        self.assertTrue(os.path.exists(f"{STORE}/unwetter_ki_heartbeat.json"))
+
+
+class TestK5Datenablage(Basis):
+    def test_migration_und_fallback(self):
+        komp = helpers.KOMP_DIR
+        self.assertEqual(helpers.daten_pfad("model_hagel.json"), os.path.join(komp, "model_hagel.json"))
+        helpers.migriere_daten()
+        for fn in ("gelernte_ereignisse.json", "model_hagel.json", "model_sturm.json"):
+            self.assertTrue(os.path.exists(f"{DATEN}/{fn}"), fn)
+        self.assertEqual(helpers.daten_pfad("model_hagel.json"), f"{DATEN}/model_hagel.json")
+        json.dump([["X", "Y"]], open(f"{DATEN}/gelernte_ereignisse.json", "w"))
+        helpers.migriere_daten()                                   # darf nicht überschreiben
+        self.assertEqual(json.load(open(f"{DATEN}/gelernte_ereignisse.json")), [["X", "Y"]])
+
+    def test_vorfall_melden_schreibt_nach_daten_dir(self):
+        from unwetter_ki import trainer
+        vorher = len(trainer.lade_ereignisse())
+        self.assertEqual(trainer.melde_kritischen_tag(), vorher + 1)
+        self.assertEqual(len(json.load(open(f"{DATEN}/gelernte_ereignisse.json"))), vorher + 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
