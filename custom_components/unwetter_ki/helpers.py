@@ -51,6 +51,10 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
     try: st = json.load(open(st_f))
     except Exception: st = {"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""}
     now = time.time()
+    if typ == "TEST":
+        # FIX K2: Test-Alarm ändert den Alarm-Zustand nicht -> keine Entwarnung 10 min später,
+        # die den Zustand zurücksetzt und den nächsten Test-Alarm freigibt
+        st = {"active": False}
     if ampel == "ROT":
         eskalation = (typ == "FLUT" and st.get("typ") != "FLUT") or (r3h >= st.get("r3h", 0) + 5.0)
         if not st.get("active") or (now - st.get("last_ts", 0) > 3600) or eskalation:
@@ -68,8 +72,9 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
                 elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")
                 time.sleep(10)
                 sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!")
-                st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ})
-                _atomic_json_write(st_f, st)
+                if typ != "TEST":
+                    st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ})
+                    _atomic_json_write(st_f, st)
     elif st.get("active"):
         sende_telegram(cfg, f"✅ <b>ENTWARNUNG:</b> Akute Unwettergefahr ist vorüber.")
         st.update({"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""})

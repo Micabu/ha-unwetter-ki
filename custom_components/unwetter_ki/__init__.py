@@ -133,8 +133,10 @@ def _get_hydro_und_umkreis(lat, lon):
     _atomic_json_write(cf, {"ts": time.time(), "pegel": pegel, "umkreis": umkreis})
     return pegel, umkreis
 
-def _berechne_ki_daten(cfg_entry, settings):
-    settings = dict(settings)
+def _berechne_ki_daten(cfg_entry, settings_ref):
+    # FIX K2: settings_ref = Original-Dict aus hass.data (Basiswerte). Die Kopie "settings"
+    # bekommt die KI-Justage und wird NIE gespeichert, sonst wandern die Schwellen bei jedem Neustart.
+    settings = dict(settings_ref)
     lat, lon = cfg_entry[CONF_LAT], cfg_entry[CONF_LON]
     
     # --- KI-JUSTAGE LADEN (Mit individuellen Sperren) ---
@@ -456,14 +458,15 @@ def _berechne_ki_daten(cfg_entry, settings):
     heute_str = jetzt.strftime("%d.%m.%Y")
     
     if test_aktiv and jetzt.day == test_tag and jetzt.month == test_monat:
-        if settings.get("letzter_test_alarm") != heute_str:
+        # FIX K2: Marker im Original-Dict prüfen/setzen, nicht in der Kopie -> kein Wiederholen alle 20 min
+        if settings_ref.get("letzter_test_alarm") != heute_str:
             # Wir rufen den Alarm-Manager direkt auf
             alarm_manager(cfg_entry, "ROT", "TEST", 
                           f"🧪 <b>JÄHRLICHER TEST-ALARM:</b> Dies ist ein automatischer Funktionstest des Unwetter-Wächters für den {heute_str}. Bitte keine Panik, alles funktioniert einwandfrei!", 
                           "System-Test", 15.0, 50.0)
             # Datum speichern, damit er nicht alle 10 Minuten erneut klingelt
-            settings["letzter_test_alarm"] = heute_str
-            _atomic_json_write("/config/.storage/unwetter_ki_settings.json", settings)
+            settings_ref["letzter_test_alarm"] = heute_str
+            _atomic_json_write("/config/.storage/unwetter_ki_settings.json", settings_ref)
             _LOGGER.warning(f"Jährlicher Test-Alarm für {heute_str} wurde ausgelöst!")
 
     return status
