@@ -162,7 +162,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         _LOGGER.error(f"Fehler beim Laden der KI-Justage: {e}")
     d = cfg_entry[CONF_RADIUS_KM] / 111.0
     forecast_7d = []
-    punkte = {cfg_entry[CONF_ORT]: (lat, lon), "Sektor West (Viehhausen)": (lat - d * 0.3, lon - d * 1.2), "Sektor Süd (Gremertshausen)": (lat - d * 0.8, lon - d * 0.1)}
+    punkte = {cfg_entry[CONF_ORT]: (lat, lon), "Sektor Nord (Paunzhausen)": (lat + d * 0.9, lon - d * 0.15), "Sektor Ost (Weihenstephan)": (lat - d * 0.35, lon + d * 1.15), "Sektor Süd (Gremertshausen)": (lat - d * 0.8, lon - d * 0.1), "Sektor West (Viehhausen)": (lat - d * 0.3, lon - d * 1.2)}
     url_met = "https://api.open-meteo.com/v1/forecast"
     url_dwd = f"https://api.brightsky.dev/alerts?lat={lat}&lon={lon}"
 
@@ -314,7 +314,7 @@ def _berechne_ki_daten(cfg_entry, settings):
                 dwd.append({"event": a.get("event_de", ""), "headline": txt})
     except Exception:
         pass
-    west_r = orte_erg.get("Sektor West (Viehhausen)", {}).get("regen_3h_mm", 0)
+    west_r = max((orte_erg[k].get("regen_3h_mm", 0) for k in orte_erg if k != cfg_entry[CONF_ORT]), default=0)
     suenz_r = orte_erg.get(cfg_entry[CONF_ORT], {}).get("regen_3h_mm", 0)
     max_1h = max((float(orte_erg[k].get("regen_1h_mm", 0)) for k in orte_erg), default=0)
     t_akt, trock_d, front_6h = float(agrar.get("temp", 10)), int(agrar.get("trocken_tage", 0)), float(agrar.get("front_regen_6h", 0))
