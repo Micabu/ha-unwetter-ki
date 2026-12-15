@@ -17,6 +17,16 @@ from .helpers import daten_pfad, migriere_daten, sende_telegram, github_upload, 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "number", "select", "button", "switch"]
 
+# Bodenfeuchte-Skala (Rückwärtstest 15.12.2026): 0.15 m³/m³ = 0 % (trocken), 0.45 = 100 % (gesättigt).
+# Vorher sm/0.42 -> an 71 % aller Tage ">= 80 % voll", Guardrail praktisch dauerhaft aktiv. Jetzt 31 %.
+BODEN_TROCKEN_M3, BODEN_NASS_M3 = 0.15, 0.45
+
+def _boden_pct(sm):
+    return min(100, max(0, round((float(sm) - BODEN_TROCKEN_M3) / (BODEN_NASS_M3 - BODEN_TROCKEN_M3) * 100)))
+
+def _boden_m3(pct):
+    return BODEN_TROCKEN_M3 + float(pct) / 100 * (BODEN_NASS_M3 - BODEN_TROCKEN_M3)
+
 def _wind_dir(deg):
     dirs = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
     return dirs[int((deg + 11.25) / 22.5) % 16]
@@ -236,8 +246,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             if p.iloc[i] >= 0.2: dauer += 1
             else: break
 
-        saett = min(100, max(0, round((float(b1.iloc[idx_now]) / 0.42) * 100)))
-        trend = saett - min(100, max(0, round((float(b1.iloc[max(0, idx_now-3)]) / 0.42) * 100)))
+        saett = _boden_pct(b1.iloc[idx_now])
+        trend = saett - _boden_pct(b1.iloc[max(0, idx_now-3)])
         m_werte = {"icon_d2": round(float(p_icon.iloc[idx_now:idx_now+3].sum()), 1), "ecmwf_ifs025": round(float(p_ecmwf.iloc[idx_now:idx_now+3].sum()), 1), "gfs_seamless": round(float(p_gfs.iloc[idx_now:idx_now+3].sum()), 1)}
         eps_m = [k for k in eps_res.keys() if k.startswith("precipitation_member")]
         eps_prob = 0
@@ -250,7 +260,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             max_eps_prob = max(max_eps_prob, eps_prob)
 
         chart_24h["regen"][name] = [round(float(x), 1) for x in p.iloc[max(0, idx_now-11):idx_now+13]]
-        chart_24h["boden"][name] = [min(100, max(0, round((float(x)/0.42)*100))) for x in b1.iloc[max(0, idx_now-11):idx_now+13]]
+        chart_24h["boden"][name] = [_boden_pct(x) for x in b1.iloc[max(0, idx_now-11):idx_now+13]]
 
         if name == cfg_entry[CONF_ORT]:
             mod_detail = m_werte
@@ -284,7 +294,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                     q_avg = sum(mos_data.get("treffer_quote", {}).values()) / max(1, len(mos_data.get("treffer_quote", {}))) if mos_data.get("treffer_quote") else 88.0
                     balken = 4 if (diff < 3.5 and q_avg >= 85 and day_i <= 2) else (3 if (diff < 8.0 and day_i <= 4) else (2 if diff < 15.0 else 1))
                     hr_list = [{"time": t[h_i].strftime("%H:%M"), "temp": round(float(temp.iloc[h_i]), 1), "dew": round(float(dew.iloc[h_i]), 1), "humidity": round(float(rh_all.iloc[h_i])), "precip": round(float(p.iloc[h_i]), 1), "precip_prob": round(float(pprob_all.iloc[h_i])), "wind": round(float(w_spd.iloc[h_i]), 1), "gusts": round(float(w_gst.iloc[h_i]), 1), "wind_dir": _wind_dir(float(w_dir.iloc[h_i])), "pressure": round(float(press_all.iloc[h_i]), 1)} for h_i in range(s_i, e_i)]
-                    item = {"tag": t[s_i].strftime("%a %d.%m."), "datum_iso": t[s_i].strftime("%Y-%m-%d"), "t_min": round(float(temp.iloc[s_i:e_i].min()), 1), "t_max": round(float(temp.iloc[s_i:e_i].max()), 1), "regen_ki": r_ki, "konfidenz": konf, "treffsicherheit_balken": balken, "boeen": round(float(w_gst.iloc[s_i:e_i].max()), 0), "wind_max": round(float(w_spd.iloc[s_i:e_i].max()), 0), "wind_dir": _wind_dir(float(w_dir.iloc[s_i:e_i].median())), "sonne_std": round(float(sun.iloc[s_i:e_i].sum()) / 3600.0, 1), "druck_hpa": round(float(press_all.iloc[s_i:e_i].mean()), 1), "uv_max": round(float(uv.iloc[s_i:e_i].max()), 1), "verdunstung": round(float(et0.iloc[s_i:e_i].sum()), 1), "boden_prozent": min(100, max(0, round((float(b1.iloc[s_i:e_i].mean())/0.42)*100))), "hourly": hr_list}
+                    item = {"tag": t[s_i].strftime("%a %d.%m."), "datum_iso": t[s_i].strftime("%Y-%m-%d"), "t_min": round(float(temp.iloc[s_i:e_i].min()), 1), "t_max": round(float(temp.iloc[s_i:e_i].max()), 1), "regen_ki": r_ki, "konfidenz": konf, "treffsicherheit_balken": balken, "boeen": round(float(w_gst.iloc[s_i:e_i].max()), 0), "wind_max": round(float(w_spd.iloc[s_i:e_i].max()), 0), "wind_dir": _wind_dir(float(w_dir.iloc[s_i:e_i].median())), "sonne_std": round(float(sun.iloc[s_i:e_i].sum()) / 3600.0, 1), "druck_hpa": round(float(press_all.iloc[s_i:e_i].mean()), 1), "uv_max": round(float(uv.iloc[s_i:e_i].max()), 1), "verdunstung": round(float(et0.iloc[s_i:e_i].sum()), 1), "boden_prozent": _boden_pct(b1.iloc[s_i:e_i].mean()), "hourly": hr_list}
                     forecast_7d.append(item)
                     if day_i < 5: forecast_5d.append({k: v for k, v in item.items() if k != "hourly"})
 
@@ -441,7 +451,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             z = md["intercept"] + sum(c * (fmap.get(k, 0.0) - mn) / sc for k, mn, sc, c in zip(md["features"], md["mean"], md["scale"], md["coef"]))
             return min(100, round((1 / (1 + math.exp(-max(-500, min(500, z))))) * 100))
         except Exception: return 0
-    _fm = {"wind_gusts_max": max_boeen, "pressure_drop_3h": max(0.0, round(press_drop, 1)), "rain_3h": max_r3h, "convective_burst": max_1h * (1.0 if jetzt.month in [4,5,6,7,8,9] else 0.0), "soil_moisture_0": max_saett}
+    _fm = {"wind_gusts_max": max_boeen, "pressure_drop_3h": max(0.0, round(press_drop, 1)), "rain_3h": max_r3h, "convective_burst": max_1h * (1.0 if jetzt.month in [4,5,6,7,8,9] else 0.0), "soil_moisture_0": _boden_m3(max_saett)}  # M4: Modell erwartet m³/m³, nicht %
     ki_sturm_pct = _ml_sub("model_sturm.json", _fm) if max_boeen >= 45 else 0
     ki_hagel_pct = _ml_sub("model_hagel.json", _fm) if (max_cape >= 600 or (jetzt.month in [4,5,6,7,8,9] and max_1h >= 5.0)) else 0
 
