@@ -1,10 +1,29 @@
-import logging, base64, json, os, time, tempfile
+import logging, base64, json, os, time, tempfile, shutil, threading
 from datetime import datetime, timedelta
 import requests
-from .const import CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY
+from .const import DATEN_DIR, DATEN_DATEIEN, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY
 
 _LOGGER = logging.getLogger(__name__)
 TG_BASE = "https://" + "api.tele" + "gram.org/bot"
+KOMP_DIR = os.path.dirname(os.path.abspath(__file__))
+EVENTS_LOCK = threading.Lock()
+
+def daten_pfad(fn):
+    """FIX K5: Datei aus DATEN_DIR; fehlt sie dort, die mitgelieferte Vorlage im Komponentenordner (nur lesen)."""
+    p = os.path.join(DATEN_DIR, fn)
+    return p if os.path.exists(p) else os.path.join(KOMP_DIR, fn)
+
+def migriere_daten():
+    """FIX K5: Einmalig vorhandene Dateien aus dem Komponentenordner nach DATEN_DIR kopieren. Überschreibt nie."""
+    os.makedirs(DATEN_DIR, exist_ok=True)
+    for fn in DATEN_DATEIEN:
+        src, dst = os.path.join(KOMP_DIR, fn), os.path.join(DATEN_DIR, fn)
+        if os.path.exists(src) and not os.path.exists(dst):
+            try:
+                shutil.copy2(src, dst)
+                _LOGGER.warning("Unwetter-KI: %s nach %s übernommen", fn, DATEN_DIR)
+            except Exception as err:
+                _LOGGER.error("Migration %s fehlgeschlagen: %s", fn, err)
 
 def _atomic_json_write(filepath, data):
     try:
@@ -109,7 +128,7 @@ def get_tg_invite(cfg):
 def poll_telegram_feedback(cfg):
     tok = cfg.get(CONF_TG_TOKEN)
     if not tok: return
-    off_f, ev_f = "/config/.storage/unwetter_ki_tg_offset.json", "/config/custom_components/unwetter_ki/gelernte_ereignisse.json"
+    off_f, ev_f = "/config/.storage/unwetter_ki_tg_offset.json", os.path.join(DATEN_DIR, "gelernte_ereignisse.json")
     try: offset = json.load(open(off_f)).get("offset", 0)
     except Exception: offset = 0
     try:
@@ -124,13 +143,14 @@ def poll_telegram_feedback(cfg):
             ts_str = data.rsplit("_", 1)[-1]
             status_lbl = ("🧪 Test: Treffer quittiert" if is_hit else "🧪 Test: Fehlalarm quittiert") if is_test else ("✅ Gespeichert: Echter Treffer (KI lernt)" if is_hit else "❌ Gespeichert: Fehlalarm (Negativ-Label)")
             if not is_test:
-                try: evs = json.load(open(ev_f, encoding="utf-8"))
-                except Exception: evs = []
-                dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M")
-                s_new, e_new = (dt - timedelta(hours=6)).strftime("%Y-%m-%d %H:%M"), (dt + timedelta(hours=6)).strftime("%Y-%m-%d %H:%M")
-                evs = [e for e in evs if not (e[0] <= ts_str <= e[1])]
-                if is_hit: evs.append([s_new, e_new])
-                _atomic_json_write(ev_f, evs)
+                with EVENTS_LOCK:
+                    try: evs = json.load(open(daten_pfad("gelernte_ereignisse.json"), encoding="utf-8"))
+                    except Exception: evs = []
+                    dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M")
+                    s_new, e_new = (dt - timedelta(hours=6)).strftime("%Y-%m-%d %H:%M"), (dt + timedelta(hours=6)).strftime("%Y-%m-%d %H:%M")
+                    evs = [e for e in evs if not (e[0] <= ts_str <= e[1])]
+                    if is_hit: evs.append([s_new, e_new])
+                    _atomic_json_write(ev_f, evs)
                 from . import trainer
                 trainer.run_pipeline_in_background()
             requests.post(f"{TG_BASE}{tok}/answerCallbackQuery", json={"callback_query_id": cb_id, "text": status_lbl}, timeout=5)

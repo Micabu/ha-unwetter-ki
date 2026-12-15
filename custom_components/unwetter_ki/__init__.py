@@ -12,7 +12,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
 from . import ki_modell
 from .database import log_live_observation
-from .helpers import sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback
+from .helpers import daten_pfad, migriere_daten, sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "number", "select", "button", "switch"]
@@ -33,6 +33,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
     settings = {"boden_schwelle": 80.0, "boden_trocken": 22.0, "regen_hinweis": 10.0, "regen_1h_alarm": 20.0, "regen_alarm": 28.0, "sturm_hinweis": 60.0, "sturm_alarm": 85.0, "spritz_wind": 15.0, "empfindlichkeit": 50.0, "strategie": "KI-Gewichtet", "auto_ki": "Aktiv (Guardrails)", "design": "Dunkel"}
     settings.update(await hass.async_add_executor_job(_read_settings_file))
+    # FIX K5: Ereignisse/Modelle einmalig nach /config/unwetter_ki_daten übernehmen (überschreibt nichts)
+    await hass.async_add_executor_job(migriere_daten)
     async def async_update_data():
         try:
             return await hass.async_add_executor_job(_berechne_ki_daten, entry.data, settings)
@@ -291,7 +293,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         # --- LIVE-MODELL AUS model.json LADEN ---
         sc = [0.0, 0.0]
         try:
-            model_path = "/config/custom_components/unwetter_ki/model.json"
+            model_path = daten_pfad("model.json")  # FIX K5
             if os.path.exists(model_path):
                 with open(model_path) as f:
                     m = json.load(f)
@@ -433,7 +435,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     press_drop = home_press_3h - l_press
     def _ml_sub(fn, fmap):
         try:
-            mp = "/config/custom_components/unwetter_ki/" + fn
+            mp = daten_pfad(fn)  # FIX K5
             if not os.path.exists(mp): return 0
             md = json.load(open(mp, encoding="utf-8"))
             z = md["intercept"] + sum(c * (fmap.get(k, 0.0) - mn) / sc for k, mn, sc, c in zip(md["features"], md["mean"], md["scale"], md["coef"]))
