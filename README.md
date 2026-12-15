@@ -1,34 +1,28 @@
-# ⛈️ Unwetter- & Flut-KI Wächter für Home Assistant (v2.2.0)
+# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v2.4.0)
 
-Ein lokales, edge-basiertes hydrometeorologisches Frühwarnsystem für Home Assistant. Die Integration kombiniert hochauflösende DWD-Radardaten, probabilistische Ensemble-Vorhersagen und ein lokal trainiertes Machine-Learning-Modell zur präzisen Vorhersage von Sturzfluten, Oberflächenabfluss, Hagel und Sturm.
+Ein lokales, edge-basiertes hydrometeorologisches Frühwarnsystem für Home Assistant (entwickelt für Raspberry Pi 5 / HA OS). Die Integration kombiniert hochauflösende DWD-Radardaten, probabilistische Ensemble-Vorhersagen, regionale Flusspegel und drei physikalisch getrennte Machine-Learning-Modelle zur präzisen Vorhersage von **Sturzfluten/Hangabfluss**, **Sturm/Orkan** und **Hagel/Konvektion**.
 
----
+## 🔬 Wissenschaftliche Methodik & Architektur (v2.4.0)
 
-## 🔬 Wissenschaftliche Methodik & Systemarchitektur
+### 1. Multi-Hazard-KI (3 getrennte Spezial-Modelle, Pure Numpy)
+Um gegenseitige Feature-Verwässerung zu vermeiden, nutzt das System drei spezialisierte Modelle (Logistische Regression auf 5+ Jahren / > 2.175 Tagen Reanalyse- & Live-Daten):
+- **🌊 Flut & Hangabfluss (AUC 0.82):** Bewertet 1h-, 3h- und 24h-Niederschlag, Oberbodenfeuchte (`soil_moisture_0`) und den Oberflächenabfluss-Index (`runoff_index`).
+- **💨 Sturm & Orkan (AUC 0.83):** Bewertet Spitzenböen (`wind_gusts_max`), 3h-Luftdruckabfall (`pressure_drop_3h`) und Sturmtief-Niederschlag.
+- **🧊 Hagel & Konvektion (AUC 0.86):** Trainiert auf dokumentierte Hagel- & Superzellen-Ereignisse aus Freising/Oberbayern anhand konvektiver Niederschlags-Spitzen, Druckabfall und Sommer-Konvektion.
+- **Selbstlernen & XAI:** Nächtliches Neutraining um 03:00 Uhr + interaktives Telegram-Feedback (`✅ Treffer` / `❌ Fehlalarm`). Alle 3 AUC-Werte und Gewichts-Änderungen erscheinen transparent in Home Assistant.
 
-### 1. Multi-Modell-Ensemble & Probabilistische Prognose
-* **19-Member-Ensemble (ICON-D2 EPS):** Auswertung der streuenden Ensemble-Läufe des Deutschen Wetterdienstes zur Berechnung echter Eintrittswahrscheinlichkeiten statt deterministischer Einzelwerte.
-* **Multi-Modell-Fusion:** Kombinierte Auswertung von **DWD ICON-D2** (2,2 km Auflösung), **ECMWF IFS** und **NOAA GFS** über dynamisch gewichtbare Modell-Parameter.
-* **3-Sektoren-Einzugsgebietsanalyse (Topografischer Trichter):** Überwachung des Zielorts sowie der vorgelagerten Anströmsektoren (West/Süd), um heranziehende Konvektionszellen und Hangabfluss-Szenarien frühzeitig zu erfassen.
+### 2. Multi-Modell-Ensemble, KI-MOS & Reality-Check
+- **19-Member-Ensemble (ICON-D2 EPS):** Echte Eintrittswahrscheinlichkeiten aus 19 streuenden DWD-Ensemble-Läufen.
+- **Multi-Modell-Fusion & KI-MOS:** Kombiniert **DWD ICON-D2**, **ECMWF IFS** und **NOAA GFS** inklusive täglicher Bias-Korrektur (Model Output Statistics) anhand realer Messwerte.
+- **DWD-Radar (RADOLAN-RW) & Station Weihenstephan:** Alle 10 Minuten Abgleich des 1,1-km-Radarkomposits (HDF5 / polar-stereografisch) mit den Live-Messwerten vor Ort.
+- **3-Sektoren-Trichter & Umkreis-Hydrologie:** Überwacht Zentrum, Sektor West & Sektor Süd, 5 Nachbarlandkreise (DWD BrightSky) sowie Live-Pegel vom HND Bayern (Moosach, Glonn, Amper, Isar).
 
-### 2. Echtzeit-Radar-Fernerkundung & Bodenhydrologie
-* **DWD-Radar-HDF5-Verarbeitung:** Direkte Extraktion und Georeferenzierung binärer Radar-Komposite mittels `h5py` und `pyproj` (stereografische DWD-Projektion).
-* **Boden-Wasserhaushalt & Infiltrations-Guardrails:** Kontinuierliche Bewertung der Oberboden- und Tiefenfeuchte (`soil_moisture_0`, `soil_moisture_7`). Bei starker Wassersättigung (> 80 %) oder hydrophober Bodenverkrustung (< 22 %) senkt das System die Starkregenschwellen automatisch ab, da die Infiltrationskapazität erschöpft ist.
+### 3. KI-Guardrails, Alarmierung & 24/7-Ausfallsicherheit
+- **Bodenphysik-Guardrails:** Dynamische Absenkung der Flutschwellen bei gesättigtem (> 80 %), verkrustetem (< 22 %) oder gefrorenem Boden (<= 0 °C); saisonaler Spätfrost-Check (April–Oktober).
+- **Wecker-Alarmierung:** 3-fache Telegram-Alarmserie bei ROT inklusive `@Benutzername`-Erwähnung (umgeht Gruppen-Stummschaltung) + optionalem kritischem Push über die Home Assistant Companion App.
+- **24/7-Schutz:** Automatischer BrightSky-Fallback bei Open-Meteo-Ausfall + externer Dead-Man's-Switch (Heartbeat-Ping, z. B. Healthchecks.io).
 
-### 3. Edge-Machine-Learning & Explainable AI (XAI)
-* **Logistische Regression (Pure Numpy):** Vollständig ohne schwere C-Compiler-Abhängigkeiten auf ARM64/Alpine-Systemen (Raspberry Pi 5) implementiert.
-* **5-Jahres-Reanalyse-Training (AUC = 0.90 (8 Features inkl. Windböen & Luftdruck-Abfall)):** Das Modell wurde auf historischen 5-Jahres-Zeitreihen (SQLite-Datenbank) auf kritische Niederschlags- und Abflussereignisse trainiert und erreicht im Validierungstest eine **Area Under the ROC Curve (AUC) von 0.90**.
-* **Asynchrone Trainings-Pipeline:** Ein entkoppelter Hintergrund-Wrapper exportiert neue Ereignisdaten, trainiert die Gewichtsmatrix neu und führt automatisierte Gütetests durch, ohne den Home-Assistant-Event-Loop zu blockieren.
-* **Explainable AI (XAI) & Guardrail-Justage:** Nach jedem Trainingslauf protokolliert die KI transparent, welche Prädiktoren (z. B. 3h-Niederschlagssumme oder Oberbodenfeuchte) am stärksten gewichtet wurden, und überführt diese in abgesicherte Schwellenwert-Empfehlungen – geschützt durch individuelle Hardware-Sperrschalter (🔒).
-
----
-
-## 🚀 Installation via HACS (Empfohlen)
-1. Öffne **HACS** in Home Assistant → **Integrationen** → Drei Punkte oben rechts → **Benutzerdefinierte Repositories**.
-2. Füge `https://github.com/Micabu/ha-unwetter-ki` (Kategorie: **Integration**) hinzu.
-3. Lade **„Unwetter- & Flut-KI Wächter“** herunter und starte Home Assistant neu.
-
-## ⚙️ Einrichtung & Steuerung
-1. Gehe zu **Einstellungen → Geräte & Dienste → + Integration hinzufügen** und wähle **„Unwetter- & Flut-KI Wächter“**.
-2. Konfiguriere Koordinaten, Einzugsgebiets-Radius und optional deinen Telegram-Bot für mehrstufige Eskalationsalarme.
-3. Im Dashboard lassen sich **Standard-Schwellenwerte** (manuell) und **KI-Justage-Werte** (modellbasiert) getrennt überwachen und einzeln sperren.
+## 🚀 Installation via HACS
+1. **HACS** → **Integrationen** → Drei Punkte oben rechts → **Benutzerdefinierte Repositories**.
+2. Repository `Micabu/ha-unwetter-ki` (Kategorie: **Integration**) hinzufügen, herunterladen und Home Assistant neu starten.
+3. Unter **Einstellungen → Geräte & Dienste → + Integration hinzufügen** nach **„Unwetter- & Flut-KI Wächter“** suchen.
