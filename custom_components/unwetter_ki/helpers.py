@@ -1,7 +1,7 @@
 import logging, base64, json, os, time, tempfile
 from datetime import datetime, timedelta
 import requests
-from .const import CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT
+from .const import CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY
 
 _LOGGER = logging.getLogger(__name__)
 TG_BASE = "https://" + "api.tele" + "gram.org/bot"
@@ -38,6 +38,14 @@ def github_upload(cfg_entry, status):
     except Exception as err:
         _LOGGER.error(f"GitHub Upload Fehler: {err}")
 
+def sende_ha_wecker(cfg, titel, text):
+    srv, tok = (cfg.get(CONF_HA_NOTIFY) or "").strip(), os.environ.get("SUPERVISOR_TOKEN", "")
+    if not (srv and tok): return
+    dom, svc = srv.split(".", 1) if "." in srv else ("notify", srv)
+    payload = {"title": titel, "message": text, "data": {"ttl": 0, "priority": "high", "channel": "alarm_stream", "push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}}}}
+    try: requests.post(f"http://supervisor/core/api/services/{dom}/{svc}", headers={"Authorization": f"Bearer {tok}"}, json=payload, timeout=10)
+    except Exception as err: _LOGGER.error(f"HA-App Wecker Fehler: {err}")
+
 def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
     st_f = "/config/.storage/unwetter_ki_alarm.json"
     try: st = json.load(open(st_f))
@@ -52,7 +60,9 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
                 ts_tag = datetime.now().strftime("%Y-%m-%d %H:%M")
                 pfx = "ki_test" if "TEST-ALARM" in begr else "ki"
                 kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
-                sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n{mod_txt}", reply_markup=kb)
+                mentions = (cfg.get(CONF_TG_MENTIONS) or "").strip()
+                sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n{mod_txt}{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb)
+                sende_ha_wecker(cfg, f"🚨 UNWETTER-ALARM ({cfg.get(CONF_ORT, 'Sünzhausen')})", begr)
                 if typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!")
                 elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!")
                 elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")

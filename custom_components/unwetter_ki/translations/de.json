@@ -1,0 +1,52 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Schritt 1: Ort & Region suchen",
+        "description": "Gib deinen Ortsnamen ein (z. B. Sünzhausen oder Freising).",
+        "data": {
+          "ort": "Ort suchen",
+          "radius_km": "Einzugsgebiet / Trichter-Radius (km)",
+          "telegram_token": "Optional: Telegram Bot-Token",
+          "telegram_chat_id": "Optional: Telegram Chat-ID",
+          "github_repo": "Optional: GitHub Repo für Web-App",
+          "github_token": "Optional: GitHub Token",
+          "telegram_mentions": "Optional: Telegram @Erwähnungen bei ROT (z.B. @Max @Anna)",
+          "ha_notify_service": "Optional: HA App Wecker-Dienst (z.B. notify.mobile_app_iphone)",
+          "heartbeat_url": "Optional: 24/7 Heartbeat-URL (z.B. Healthchecks.io)"
+        }
+      },
+      "feinjustierung": {
+        "title": "Schritt 2: Exakten Ortsteil & Punkt festlegen",
+        "description": "Wähle den richtigen Treffer aus der Liste und passe bei Bedarf Namen oder Koordinaten (z. B. Trichter-Zentrum) exakt an.",
+        "data": {
+          "auswahl": "Gefundene Orte (Bitte passenden auswählen)",
+          "anzeigename": "Anzeigename in App & Home Assistant",
+          "latitude": "Breitengrad (Latitude)",
+          "longitude": "Längengrad (Longitude)"
+        }
+      }
+    },
+    "error": {
+      "ort_nicht_gefunden": "Kein Ort gefunden. Bitte Schreibweise prüfen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Unwetter-KI Einstellungen",
+        "data": {
+          "ort": "Ort suchen",
+          "radius_km": "Einzugsgebiet / Trichter-Radius (km)",
+          "telegram_token": "Optional: Telegram Bot-Token",
+          "telegram_chat_id": "Optional: Telegram Chat-ID",
+          "github_repo": "Optional: GitHub Repo für Web-App",
+          "github_token": "Optional: GitHub Token",
+          "telegram_mentions": "Optional: Telegram @Erwähnungen bei ROT (z.B. @Max @Anna)",
+          "ha_notify_service": "Optional: HA App Wecker-Dienst (z.B. notify.mobile_app_iphone)",
+          "heartbeat_url": "Optional: 24/7 Heartbeat-URL (z.B. Healthchecks.io)"
+        }
+      }
+    }
+  }
+}

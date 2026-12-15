@@ -104,6 +104,35 @@ def _get_radar_rain_rate(lat, lon):
         _LOGGER.error(f"Radar Fehler: {e}")
         return 0.0, False
 
+def _get_hydro_und_umkreis(lat, lon):
+    cf = "/config/.storage/unwetter_ki_hydro_cache.json"
+    try:
+        c = json.load(open(cf, encoding="utf-8"))
+        if time.time() - c.get("ts", 0) < 900: return c["pegel"], c["umkreis"]
+    except Exception: pass
+    pegel, stationen = {}, [("Moosach (Freising)", "freising-16518502"), ("Glonn (Hohenkammer)", "hohenkammer-16686008"), ("Amper (Inkofen)", "inkofen-16607001"), ("Isar (Freising)", "freising-16006500")]
+    hnd_base = "https://www." + "hnd.bayern." + "de/pegel/isar/"
+    for label, slug in stationen:
+        try:
+            html = requests.get(f"{hnd_base}{slug}/tabelle?methode=wasserstand", timeout=8).text
+            rows = re.findall(r"<tr[^>]*>\s*<td[^>]*>([^<]+)</td>\s*<td[^>]*>([^<]+)</td>", html)
+            if rows:
+                w0 = float(rows[0][1].replace(",", "."))
+                w1 = float(rows[min(3, len(rows)-1)][1].replace(",", "."))
+                diff = round(w0 - w1, 1)
+                pegel[label] = {"cm": w0, "trend": "steigend" if diff >= 3 else ("fallend" if diff <= -3 else "stabil"), "diff_cm": diff}
+        except Exception: pass
+    umkreis, bs_a = [], "https://api." + "brightsky." + "dev/alerts"
+    for n_name, dlat, dlon in [("Dachau", 0.0, -0.25), ("Pfaffenhofen", 0.18, -0.15), ("Erding", -0.10, 0.22), ("Landshut", 0.15, 0.35), ("München-Nord", -0.18, -0.05)]:
+        try:
+            al = requests.get(bs_a, params={"lat": round(lat+dlat, 3), "lon": round(lon+dlon, 3)}, timeout=6).json().get("alerts", [])
+            for a in al:
+                ev = a.get("event_de", "")
+                if ev and f"{n_name}: {ev}" not in umkreis: umkreis.append(f"{n_name}: {ev}")
+        except Exception: pass
+    _atomic_json_write(cf, {"ts": time.time(), "pegel": pegel, "umkreis": umkreis})
+    return pegel, umkreis
+
 def _berechne_ki_daten(cfg_entry, settings):
     settings = dict(settings)
     lat, lon = cfg_entry[CONF_LAT], cfg_entry[CONF_LON]
@@ -132,6 +161,7 @@ def _berechne_ki_daten(cfg_entry, settings):
     except Exception as e:
         _LOGGER.error(f"Fehler beim Laden der KI-Justage: {e}")
     d = cfg_entry[CONF_RADIUS_KM] / 111.0
+    forecast_7d = []
     punkte = {cfg_entry[CONF_ORT]: (lat, lon), "Sektor West (Viehhausen)": (lat - d * 0.3, lon - d * 1.2), "Sektor Süd (Gremertshausen)": (lat - d * 0.8, lon - d * 0.1)}
     url_met = "https://api.open-meteo.com/v1/forecast"
     url_dwd = f"https://api.brightsky.dev/alerts?lat={lat}&lon={lon}"
@@ -141,12 +171,12 @@ def _berechne_ki_daten(cfg_entry, settings):
     agrar = {"temp": 0.0, "temp_min": 0.0, "uv": 0.0, "wind_kmh": 0.0, "wind_dir": "W", "verdunstung": 0.0, "taupunkt": 0.0, "frost": False, "spritzwetter": "Gut"}
 
     for name, (plat, plon) in punkte.items():
-        res = requests.get(url_met, params={
-            "latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 5,
-            "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl",
-            "timezone": "Europe/Berlin",
-            "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"
-        }, timeout=20).json()
+        try:
+            res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl,sunshine_duration", "timezone": "Europe/Berlin", "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"}, timeout=20).json()
+            if "hourly" not in res: raise KeyError("hourly")
+        except Exception:
+            bs = requests.get(f"https://api." + "brightsky." + f"dev/weather?lat={plat}&lon={plon}&date={(datetime.now()-timedelta(days=2)).strftime('%Y-%m-%d')}&last_date={(datetime.now()+timedelta(days=5)).strftime('%Y-%m-%d')}", timeout=20).json().get("weather", [])
+            res = {"hourly": {"time": [x["timestamp"][:16] for x in bs], "temperature_2m": [x.get("temperature") for x in bs], "dew_point_2m": [x.get("dew_point") for x in bs], "precipitation": [x.get("precipitation") for x in bs], "wind_speed_10m": [x.get("wind_speed") for x in bs], "wind_direction_10m": [x.get("wind_direction") for x in bs], "wind_gusts_10m": [x.get("wind_gust") for x in bs], "relative_humidity_2m": [x.get("relative_humidity") for x in bs], "pressure_msl": [x.get("pressure_msl") for x in bs], "sunshine_duration": [(x.get("sunshine") or 0)*60 for x in bs]}}
         h = res["hourly"]
         
         # --- LIVE DATEN & RADAR ABRUFEN ---
@@ -161,8 +191,8 @@ def _berechne_ki_daten(cfg_entry, settings):
         p, b1, b2, temp, dew = col("precipitation"), col("soil_moisture_0_to_7cm"), col("soil_moisture_7_to_28cm"), col("temperature_2m"), col("dew_point_2m")
         w_spd, w_dir, w_gst, cape, uv, et0 = col("wind_speed_10m"), col("wind_direction_10m"), col("wind_gusts_10m"), col("cape"), col("uv_index"), col("et0_fao_evapotranspiration")
 
-        m_res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 5, "models": "icon_d2,ecmwf_ifs025,gfs_seamless", "hourly": "precipitation", "timezone": "Europe/Berlin"}, timeout=15).json().get("hourly", {})
-        eps_res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 5, "models": "icon_d2_eps", "hourly": "precipitation", "timezone": "Europe/Berlin"}, timeout=15).json().get("hourly", {})
+        m_res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 7, "models": "icon_d2,ecmwf_ifs025,gfs_seamless", "hourly": "precipitation", "timezone": "Europe/Berlin"}, timeout=15).json().get("hourly", {})
+        eps_res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 7, "models": "icon_d2_eps", "hourly": "precipitation", "timezone": "Europe/Berlin"}, timeout=15).json().get("hourly", {})
         p_icon = pd.to_numeric(pd.Series(m_res.get("precipitation_icon_d2", p)), errors="coerce").ffill().bfill().fillna(0)
         p_ecmwf = pd.to_numeric(pd.Series(m_res.get("precipitation_ecmwf_ifs025", p)), errors="coerce").ffill().bfill().fillna(0)
         p_gfs = pd.to_numeric(pd.Series(m_res.get("precipitation_gfs_seamless", p)), errors="coerce").ffill().bfill().fillna(0)
@@ -203,14 +233,23 @@ def _berechne_ki_daten(cfg_entry, settings):
                 "erosions_risiko": "Hoch" if (float(p.iloc[idx_now:idx_now+6].max()) >= 8.0 or (saett >= 80 and float(p.iloc[idx_now:idx_now+6].max()) >= 4.0)) else ("Mittel" if float(p.iloc[idx_now:idx_now+6].max()) >= 2.5 else "Gering"),
                 "trocken_tage": next((d_i for d_i in range(0, idx_now//24 + 1) if float(p.iloc[max(0, idx_now-(d_i+1)*24):max(1, idx_now-d_i*24)].sum()) >= 0.5), idx_now//24)
             }
-            for day_i in range(5):
+            mos_data = json.load(open("/config/.storage/unwetter_ki_mos.json", encoding="utf-8")) if os.path.exists("/config/.storage/unwetter_ki_mos.json") else {"bias": {}, "treffer_quote": {}}
+            press_all, rh_all, pprob_all = col("pressure_msl"), col("relative_humidity_2m"), col("precipitation_probability")
+            sun = col("sunshine_duration")
+            for day_i in range(7):
                 s_i, e_i = idx_now + day_i*24, idx_now + (day_i+1)*24
                 if e_i <= len(t):
-                    r_ic, r_ec, r_gf = float(p_icon.iloc[s_i:e_i].sum()), float(p_ecmwf.iloc[s_i:e_i].sum()), float(p_gfs.iloc[s_i:e_i].sum())
+                    b_ic, b_ec, b_gf = mos_data.get("bias", {}).get("icon_d2", 1.0), mos_data.get("bias", {}).get("ecmwf_ifs025", 1.0), mos_data.get("bias", {}).get("gfs_seamless", 1.0)
+                    r_ic, r_ec, r_gf = float(p_icon.iloc[s_i:e_i].sum()) * b_ic, float(p_ecmwf.iloc[s_i:e_i].sum()) * b_ec, float(p_gfs.iloc[s_i:e_i].sum()) * b_gf
                     w_ic, w_ec, w_gf = settings.get("gewicht_icon",70), settings.get("gewicht_ecmwf",20), settings.get("gewicht_gfs",10); w_s = max(1.0, w_ic + w_ec + w_gf); r_ki = round((w_ic*r_ic + w_ec*r_ec + w_gf*r_gf)/w_s, 1)
                     diff = max(r_ic, r_ec, r_gf) - min(r_ic, r_ec, r_gf)
                     konf = "Hoch" if diff < 4.0 else ("Mittel" if diff < 10.0 else "Unsicher")
-                    forecast_5d.append({"tag": t[s_i].strftime("%a %d.%m."), "t_min": round(float(temp.iloc[s_i:e_i].min()), 1), "t_max": round(float(temp.iloc[s_i:e_i].max()), 1), "regen_ki": r_ki, "konfidenz": konf, "boeen": round(float(w_gst.iloc[s_i:e_i].max()), 0), "wind_max": round(float(w_spd.iloc[s_i:e_i].max()), 0), "uv_max": round(float(uv.iloc[s_i:e_i].max()), 1), "verdunstung": round(float(et0.iloc[s_i:e_i].sum()), 1), "boden_prozent": min(100, max(0, round((float(b1.iloc[s_i:e_i].mean())/0.42)*100)))})
+                    q_avg = sum(mos_data.get("treffer_quote", {}).values()) / max(1, len(mos_data.get("treffer_quote", {}))) if mos_data.get("treffer_quote") else 88.0
+                    balken = 4 if (diff < 3.5 and q_avg >= 85 and day_i <= 2) else (3 if (diff < 8.0 and day_i <= 4) else (2 if diff < 15.0 else 1))
+                    hr_list = [{"time": t[h_i].strftime("%H:%M"), "temp": round(float(temp.iloc[h_i]), 1), "dew": round(float(dew.iloc[h_i]), 1), "humidity": round(float(rh_all.iloc[h_i])), "precip": round(float(p.iloc[h_i]), 1), "precip_prob": round(float(pprob_all.iloc[h_i])), "wind": round(float(w_spd.iloc[h_i]), 1), "gusts": round(float(w_gst.iloc[h_i]), 1), "wind_dir": _wind_dir(float(w_dir.iloc[h_i])), "pressure": round(float(press_all.iloc[h_i]), 1)} for h_i in range(s_i, e_i)]
+                    item = {"tag": t[s_i].strftime("%a %d.%m."), "datum_iso": t[s_i].strftime("%Y-%m-%d"), "t_min": round(float(temp.iloc[s_i:e_i].min()), 1), "t_max": round(float(temp.iloc[s_i:e_i].max()), 1), "regen_ki": r_ki, "konfidenz": konf, "treffsicherheit_balken": balken, "boeen": round(float(w_gst.iloc[s_i:e_i].max()), 0), "wind_max": round(float(w_spd.iloc[s_i:e_i].max()), 0), "wind_dir": _wind_dir(float(w_dir.iloc[s_i:e_i].median())), "sonne_std": round(float(sun.iloc[s_i:e_i].sum()) / 3600.0, 1), "druck_hpa": round(float(press_all.iloc[s_i:e_i].mean()), 1), "uv_max": round(float(uv.iloc[s_i:e_i].max()), 1), "verdunstung": round(float(et0.iloc[s_i:e_i].sum()), 1), "boden_prozent": min(100, max(0, round((float(b1.iloc[s_i:e_i].mean())/0.42)*100))), "hourly": hr_list}
+                    forecast_7d.append(item)
+                    if day_i < 5: forecast_5d.append({k: v for k, v in item.items() if k != "hourly"})
 
         vals = list(m_werte.values())
         r3h = max(vals) if "Vorsichtig" in settings["strategie"] else (sorted(vals)[1] if "Konservativ" in settings["strategie"] else round((settings.get("gewicht_icon",70)*m_werte["icon_d2"] + settings.get("gewicht_ecmwf",20)*m_werte["ecmwf_ifs025"] + settings.get("gewicht_gfs",10)*m_werte["gfs_seamless"]) / max(1.0, settings.get("gewicht_icon",70)+settings.get("gewicht_ecmwf",20)+settings.get("gewicht_gfs",10)), 1))
@@ -340,6 +379,7 @@ def _berechne_ki_daten(cfg_entry, settings):
             begr = f"Hitzehinweis: Temperaturen bis {t_akt}°C. Bitte auf ausreichend Flüssigkeit achten."
         else:
             begr = f"Erhöhte Aufmerksamkeit: Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h."
+        meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
     h_txt = "Hitzewarnung" if hitze!="GRUEN" else "Normal"
     f_txt = "Frostgefahr" if frost_sp!="GRUEN" else "Kein Frost"
     gefahren_check = {"glatteis": {"stufe": glatt, "text": gl_txt}, "uv": {"stufe": uv_l[1], "text": f"UV {uv_v} · {uv_l[0]}"}, "waldbrand": {"stufe": wb_l[1], "text": f"{wb_l[0]} ({trock_d}d trocken, Boden {max_saett}%)"}, "hitze": {"stufe": hitze, "text": f"{t_akt}°C · {h_txt}"}, "spaetfrost": {"stufe": frost_sp, "text": f"Min {tmin_v}°C · {f_txt}"}}
@@ -375,21 +415,26 @@ def _berechne_ki_daten(cfg_entry, settings):
         except ValueError:
             pass
 
+    pegel_region, nachbar_warnungen = _get_hydro_und_umkreis(lat, lon)
     status = {
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
-        "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "chart_24h": chart_24h,
-        "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": min(100, round((max_boeen/95)*100)), "hagel_prozent": 65 if max_cape>=1500 else (35 if max_cape>=800 else 0), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100))},
+        "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "forecast_7d": forecast_7d, "ki_mos": mos_data, "chart_24h": chart_24h,
+        "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": min(100, round((max_boeen/95)*100)), "hagel_prozent": 65 if max_cape>=1500 else (35 if max_cape>=800 else 0), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": min(100, round((wb_p/5.0)*100))},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
         "station_status": {"radar": radar_ok, "weihstephan": l_temp is not None, "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
-        "test_hinweis": test_hinweis
+        "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen
     }
     github_upload(cfg_entry, status)
     alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
     _atomic_json_write("/config/.storage/unwetter_ki_heartbeat.json", {"last_run": time.time()})
+    hb_url = (cfg_entry.get(CONF_HEARTBEAT_URL) or "").strip()
+    if hb_url:
+        try: requests.get(hb_url, timeout=8)
+        except Exception: pass
 
     # --- JÄHRLICHER TEST-ALARM (basierend auf Tag & Monat) ---
     jetzt = datetime.now()

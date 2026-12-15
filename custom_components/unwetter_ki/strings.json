@@ -10,7 +10,10 @@
           "telegram_token": "Optional: Telegram Bot-Token",
           "telegram_chat_id": "Optional: Telegram Chat-ID",
           "github_repo": "Optional: GitHub Repo für Web-App",
-          "github_token": "Optional: GitHub Token"
+          "github_token": "Optional: GitHub Token",
+          "telegram_mentions": "Optional: Telegram @Erwähnungen bei ROT (z.B. @Max @Anna)",
+          "ha_notify_service": "Optional: HA App Wecker-Dienst (z.B. notify.mobile_app_iphone)",
+          "heartbeat_url": "Optional: 24/7 Heartbeat-URL (z.B. Healthchecks.io)"
         }
       },
       "feinjustierung": {
@@ -26,6 +29,24 @@
     },
     "error": {
       "ort_nicht_gefunden": "Kein Ort gefunden. Bitte Schreibweise prüfen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Unwetter-KI Einstellungen",
+        "data": {
+          "ort": "Ort suchen",
+          "radius_km": "Einzugsgebiet / Trichter-Radius (km)",
+          "telegram_token": "Optional: Telegram Bot-Token",
+          "telegram_chat_id": "Optional: Telegram Chat-ID",
+          "github_repo": "Optional: GitHub Repo für Web-App",
+          "github_token": "Optional: GitHub Token",
+          "telegram_mentions": "Optional: Telegram @Erwähnungen bei ROT (z.B. @Max @Anna)",
+          "ha_notify_service": "Optional: HA App Wecker-Dienst (z.B. notify.mobile_app_iphone)",
+          "heartbeat_url": "Optional: 24/7 Heartbeat-URL (z.B. Healthchecks.io)"
+        }
+      }
     }
   }
 }
