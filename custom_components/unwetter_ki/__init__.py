@@ -300,6 +300,8 @@ def _berechne_ki_daten(cfg_entry, settings):
             
         risiko = min(100.0, round((sc[1] if isinstance(sc, list) else float(sc)) * 100 * (settings["empfindlichkeit"]/50.0), 1))
         boeen, c_max = float(w_gst[idx_now:idx_now+3].max()), float(cape.iloc[idx_now:idx_now+3].max())
+        # FIX K1: CAPE-Maximum über alle Punkte übernehmen (vorher blieb max_cape immer 0 -> Hagel/Gewitter-Pfad tot)
+        max_cape = max(max_cape, c_max)
         r1h_sek = round(max(float(p.iloc[idx_now:idx_now+3].max()), float(live_data.get("precipitation", 0.0)) if name == cfg_entry[CONF_ORT] else 0.0), 1); r3h = max(r3h, r1h_sek); orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_1h_mm": r1h_sek, "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
     max_saett = max((v["bodensaettigung_prozent"] for v in orte_erg.values()), default=0)
     max_boeen = max((v["boeen_kmh"] for v in orte_erg.values()), default=0)
