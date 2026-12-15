@@ -384,17 +384,6 @@ def _berechne_ki_daten(cfg_entry, settings):
     f_txt = "Frostgefahr" if frost_sp!="GRUEN" else "Kein Frost"
     gefahren_check = {"glatteis": {"stufe": glatt, "text": gl_txt}, "uv": {"stufe": uv_l[1], "text": f"UV {uv_v} · {uv_l[0]}"}, "waldbrand": {"stufe": wb_l[1], "text": f"{wb_l[0]} ({trock_d}d trocken, Boden {max_saett}%)"}, "hitze": {"stufe": hitze, "text": f"{t_akt}°C · {h_txt}"}, "spaetfrost": {"stufe": frost_sp, "text": f"Min {tmin_v}°C · {f_txt}"}}
     mod_hits = sum(1 for v in mod_detail.values() if v >= 0.2)
-    def _ml_sub(fn, fmap):
-        try:
-            mp = "/config/custom_components/unwetter_ki/" + fn
-            if not os.path.exists(mp): return 0
-            md = json.load(open(mp, encoding="utf-8"))
-            z = md["intercept"] + sum(c * (fmap.get(k, 0.0) - mn) / sc for k, mn, sc, c in zip(md["features"], md["mean"], md["scale"], md["coef"]))
-            return min(100, round((1 / (1 + math.exp(-max(-500, min(500, z))))) * 100))
-        except Exception: return 0
-    _fm = {"wind_gusts_max": max_boeen, "pressure_drop_3h": max(0.0, round(press_drop, 1)), "rain_3h": max_r3h, "convective_burst": max_1h * (1.0 if jetzt.month in [4,5,6,7,8,9] else 0.0), "soil_moisture_0": max_saett}
-    ki_sturm_pct = _ml_sub("model_sturm.json", _fm) if max_boeen >= 45 else 0
-    ki_hagel_pct = _ml_sub("model_hagel.json", _fm) if (max_cape >= 600 or (jetzt.month in [4,5,6,7,8,9] and max_1h >= 5.0)) else 0
     ki_regen_prob = max(max_eps_prob, min(100, round((float(agrar.get("regen_prob_3h", 0)) * 0.4) + ((mod_hits / 3.0) * 100 * 0.6))))
     if max_r3h >= 0.3 and ki_regen_prob < 65: ki_regen_prob = 75
     # --- LIVE DATEN SICHER LADEN ---
@@ -406,6 +395,17 @@ def _berechne_ki_daten(cfg_entry, settings):
     press_3h_ago = float(col("pressure_msl").iloc[max(0, idx_now-3)]) if 'col' in locals() and 'idx_now' in locals() else 1013.0
     press_drop = press_3h_ago - l_press
     radar_ok = locals().get('radar_ok', False)
+    def _ml_sub(fn, fmap):
+        try:
+            mp = "/config/custom_components/unwetter_ki/" + fn
+            if not os.path.exists(mp): return 0
+            md = json.load(open(mp, encoding="utf-8"))
+            z = md["intercept"] + sum(c * (fmap.get(k, 0.0) - mn) / sc for k, mn, sc, c in zip(md["features"], md["mean"], md["scale"], md["coef"]))
+            return min(100, round((1 / (1 + math.exp(-max(-500, min(500, z))))) * 100))
+        except Exception: return 0
+    _fm = {"wind_gusts_max": max_boeen, "pressure_drop_3h": max(0.0, round(press_drop, 1)), "rain_3h": max_r3h, "convective_burst": max_1h * (1.0 if jetzt.month in [4,5,6,7,8,9] else 0.0), "soil_moisture_0": max_saett}
+    ki_sturm_pct = _ml_sub("model_sturm.json", _fm) if max_boeen >= 45 else 0
+    ki_hagel_pct = _ml_sub("model_hagel.json", _fm) if (max_cape >= 600 or (jetzt.month in [4,5,6,7,8,9] and max_1h >= 5.0)) else 0
 
     # --- TEST-HINWEIS BERECHNEN ---
     jetzt = datetime.now()
