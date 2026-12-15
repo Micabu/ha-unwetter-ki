@@ -48,12 +48,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(async_track_time_interval(hass, _poll_tg, timedelta(seconds=30)))
     return True
 
+def _get_json(url, params=None, timeout=15):
+    """FIX K3: Ein API-Fehler (Timeout, HTTP-Fehler, kaputtes JSON) liefert {} statt den ganzen Lauf abzubrechen."""
+    try:
+        r = requests.get(url, params=params, timeout=timeout)
+        r.raise_for_status()
+        data = r.json()
+        return data if isinstance(data, dict) else {}
+    except Exception as e:
+        _LOGGER.warning("API-Ausfall %s: %s", url.split("/")[2] if "//" in url else url, e)
+        return {}
+
+def _lade_json(pfad, default):
+    """FIX K3: Kaputte/fehlende Status-Dateien dürfen den Lauf nicht abbrechen."""
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
 def _get_radar_rain_rate(lat, lon):
-    import h5py
-    import re
-    from pyproj import Proj
     url = "https://opendata.dwd.de/weather/radar/radolan/rw/"
     try:
+        # FIX K3: Importe im try, fehlendes h5py/pyproj = Radar aus statt Abbruch
+        import h5py
+        from pyproj import Proj
         r = requests.get(url, timeout=15)
         r.raise_for_status()
         dateien = re.findall(r'href="([^"]+\.hdf5)"', r.text)
@@ -172,12 +191,17 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     max_risiko, max_r3h, max_saett, max_trend, max_dauer, max_boeen, max_cape, max_eps_prob = 0.0, 0.0, 0, 0, 0, 0.0, 0.0, 0
     agrar = {"temp": 0.0, "temp_min": 0.0, "uv": 0.0, "wind_kmh": 0.0, "wind_dir": "W", "verdunstung": 0.0, "taupunkt": 0.0, "frost": False, "spritzwetter": "Gut"}
 
+    # FIX K3: Variablen, die sonst nur im Sünzhausen-Durchlauf entstehen, vorbelegen (Punkt darf ausfallen)
+    mos_data = {"bias": {}, "treffer_quote": {}}
+    jetzt = pd.Timestamp.now().floor("h")
     for name, (plat, plon) in punkte.items():
-        try:
-            res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl,sunshine_duration", "timezone": "Europe/Berlin", "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"}, timeout=20).json()
-            if "hourly" not in res: raise KeyError("hourly")
-        except Exception:
-            bs = requests.get(f"https://api." + "brightsky." + f"dev/weather?lat={plat}&lon={plon}&date={(datetime.now()-timedelta(days=2)).strftime('%Y-%m-%d')}&last_date={(datetime.now()+timedelta(days=5)).strftime('%Y-%m-%d')}", timeout=20).json().get("weather", [])
+        # FIX K3: Open-Meteo -> Brightsky-Fallback -> Punkt überspringen; kein Abbruch des ganzen Laufs
+        res = _get_json(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl,sunshine_duration", "timezone": "Europe/Berlin", "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"}, timeout=20)
+        if not res.get("hourly", {}).get("time"):
+            bs = _get_json("https://api." + "brightsky." + f"dev/weather?lat={plat}&lon={plon}&date={(datetime.now()-timedelta(days=2)).strftime('%Y-%m-%d')}&last_date={(datetime.now()+timedelta(days=5)).strftime('%Y-%m-%d')}", timeout=20).get("weather") or []
+            if not bs:
+                _LOGGER.warning("Punkt %s übersprungen: Open-Meteo und Brightsky nicht erreichbar", name)
+                continue
             res = {"hourly": {"time": [x["timestamp"][:16] for x in bs], "temperature_2m": [x.get("temperature") for x in bs], "dew_point_2m": [x.get("dew_point") for x in bs], "precipitation": [x.get("precipitation") for x in bs], "wind_speed_10m": [x.get("wind_speed") for x in bs], "wind_direction_10m": [x.get("wind_direction") for x in bs], "wind_gusts_10m": [x.get("wind_gust") for x in bs], "relative_humidity_2m": [x.get("relative_humidity") for x in bs], "pressure_msl": [x.get("pressure_msl") for x in bs], "sunshine_duration": [(x.get("sunshine") or 0)*60 for x in bs]}}
         h = res["hourly"]
         
@@ -193,8 +217,9 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         p, b1, b2, temp, dew = col("precipitation"), col("soil_moisture_0_to_7cm"), col("soil_moisture_7_to_28cm"), col("temperature_2m"), col("dew_point_2m")
         w_spd, w_dir, w_gst, cape, uv, et0 = col("wind_speed_10m"), col("wind_direction_10m"), col("wind_gusts_10m"), col("cape"), col("uv_index"), col("et0_fao_evapotranspiration")
 
-        m_res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 7, "models": "icon_d2,ecmwf_ifs025,gfs_seamless", "hourly": "precipitation", "timezone": "Europe/Berlin"}, timeout=15).json().get("hourly", {})
-        eps_res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 7, "models": "icon_d2_eps", "hourly": "precipitation", "timezone": "Europe/Berlin"}, timeout=15).json().get("hourly", {})
+        # FIX K3: Modell-/Ensemble-Abruf darf fehlen -> Fallback auf Hauptserie p bzw. eps_prob = 0
+        m_res = _get_json(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 7, "models": "icon_d2,ecmwf_ifs025,gfs_seamless", "hourly": "precipitation", "timezone": "Europe/Berlin"}).get("hourly", {})
+        eps_res = _get_json(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 7, "models": "icon_d2_eps", "hourly": "precipitation", "timezone": "Europe/Berlin"}).get("hourly", {})
         p_icon = pd.to_numeric(pd.Series(m_res.get("precipitation_icon_d2", p)), errors="coerce").ffill().bfill().fillna(0)
         p_ecmwf = pd.to_numeric(pd.Series(m_res.get("precipitation_ecmwf_ifs025", p)), errors="coerce").ffill().bfill().fillna(0)
         p_gfs = pd.to_numeric(pd.Series(m_res.get("precipitation_gfs_seamless", p)), errors="coerce").ffill().bfill().fillna(0)
@@ -235,7 +260,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                 "erosions_risiko": "Hoch" if (float(p.iloc[idx_now:idx_now+6].max()) >= 8.0 or (saett >= 80 and float(p.iloc[idx_now:idx_now+6].max()) >= 4.0)) else ("Mittel" if float(p.iloc[idx_now:idx_now+6].max()) >= 2.5 else "Gering"),
                 "trocken_tage": next((d_i for d_i in range(0, idx_now//24 + 1) if float(p.iloc[max(0, idx_now-(d_i+1)*24):max(1, idx_now-d_i*24)].sum()) >= 0.5), idx_now//24)
             }
-            mos_data = json.load(open("/config/.storage/unwetter_ki_mos.json", encoding="utf-8")) if os.path.exists("/config/.storage/unwetter_ki_mos.json") else {"bias": {}, "treffer_quote": {}}
+            try: mos_data = json.load(open("/config/.storage/unwetter_ki_mos.json", encoding="utf-8"))
+            except Exception: mos_data = {"bias": {}, "treffer_quote": {}}
             press_all, rh_all, pprob_all = col("pressure_msl"), col("relative_humidity_2m"), col("precipitation_probability")
             sun = col("sunshine_duration")
             for day_i in range(7):
@@ -441,7 +467,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
         "station_status": {"radar": radar_ok, "weihstephan": l_temp is not None, "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
-        "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": (json.load(open("/config/.storage/unwetter_ki_lern_log.json", encoding="utf-8")) if os.path.exists("/config/.storage/unwetter_ki_lern_log.json") else {}), "ki_justage": (json.load(open("/config/.storage/unwetter_ki_ki_justage.json", encoding="utf-8")) if os.path.exists("/config/.storage/unwetter_ki_ki_justage.json") else {})
+        "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": _lade_json("/config/.storage/unwetter_ki_lern_log.json", {}), "ki_justage": _lade_json("/config/.storage/unwetter_ki_ki_justage.json", {})
     }
     github_upload(cfg_entry, status)
     alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
