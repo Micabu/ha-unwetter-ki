@@ -67,3 +67,8 @@
   * **Regionale Warnungs-Dichte:** Vermehrte DWD-Warnungen in den Nachbarlandkreisen (BrightSky-Umkreisabfrage) als zusätzlichen Vorlauf-Indikator bewerten.
   * **Weitere Trainingsereignisse:** 10–15 weitere historische Unwetter-/Hochwassertage im Raum Freising/Sünzhausen (2021–2026) in `gelernte_ereignisse.json` ergänzen.
   * **24/7 Ausfallsicherheit:** Optionaler externer Heartbeat-Ping (z. B. Healthchecks.io) + automatischer BrightSky-API-Fallback in `__init__.py`, falls Open-Meteo nicht erreichbar ist.
+
+## 6. Stand Ende v2.3.0 & Nächste Schritte (v2.3.1 / v2.4.0)
+* **Erledigt in v2.3.0:** Meteoblue-7-Tage-Vorhersage (5 Karten + 1h/3h-Chart), Waldbrand-Kachel, KI-MOS-Abgleich (`unwetter_ki_mos.json`), Telegram-@Erwähnung & HA-App-Wecker (`helpers.py`), HND-Bayern-Pegel (`Moosach`, `Glonn`, `Amper`, `Isar`) & Nachbarlandkreise in `__init__.py` (`pegel_region`, `nachbar_warnungen`), BrightSky-Fallback & Heartbeat-URL.
+* **Schritt 1 (Nächster Chat):** Animierte Flusspegel-Kacheln (Min / animierte Live-Wasserwelle / Max) für Moosach, Glonn, Amper & Isar + Nachbarlandkreis-Warnungen in `index.html` (`Micabu/suenzhausen-wetter`) einbauen.
+* **Schritt 2 (v2.4.0 Multi-Hazard-KI):** Trennung des ML-Modells in spezialisierte Teil-Modelle (`Flut/Starkregen`, `Sturm/Orkan`, `Hagel/Konvektion`) mit eigenen Ereignislisten und 3–4 physikalisch passenden Features pro Modell (vermeidet Feature Interference).
