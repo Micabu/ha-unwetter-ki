@@ -15,7 +15,7 @@ Um gegenseitige Feature-Verwässerung zu vermeiden, nutzt das System drei spezia
 - **19-Member-Ensemble (ICON-D2 EPS):** Echte Eintrittswahrscheinlichkeiten aus 19 streuenden DWD-Ensemble-Läufen.
 - **Multi-Modell-Fusion & KI-MOS:** Kombiniert **DWD ICON-D2**, **ECMWF IFS** und **NOAA GFS** inklusive täglicher Bias-Korrektur (Model Output Statistics) anhand realer Messwerte.
 - **DWD-Radar (RADOLAN-RW) & Station Weihenstephan:** Alle 10 Minuten Abgleich des 1,1-km-Radarkomposits (HDF5 / polar-stereografisch) mit den Live-Messwerten vor Ort.
-- **3-Sektoren-Trichter & Umkreis-Hydrologie:** Überwacht Zentrum, Sektor West & Sektor Süd, 5 Nachbarlandkreise (DWD BrightSky) sowie Live-Pegel vom HND Bayern (Moosach, Glonn, Amper, Isar).
+- **2-stufiges 360°-Radar (9 Sektoren: Zentrum + 5-km-Nahring & 14-km-Fernring) & Umkreis-Hydrologie:** Überwacht Zentrum, Sektor West & Sektor Süd, 5 Nachbarlandkreise (DWD BrightSky) sowie Live-Pegel vom HND Bayern (Moosach, Glonn, Amper, Isar).
 
 ### 3. KI-Guardrails, Alarmierung & 24/7-Ausfallsicherheit
 - **Bodenphysik-Guardrails:** Dynamische Absenkung der Flutschwellen bei gesättigtem (> 80 %), verkrustetem (< 22 %) oder gefrorenem Boden (<= 0 °C); saisonaler Spätfrost-Check (April–Oktober).
