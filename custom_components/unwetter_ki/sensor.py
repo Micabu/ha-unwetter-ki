@@ -54,19 +54,10 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
             except Exception:
                 return "Noch kein Training (Datei fehlt)"
         if self._key.startswith("ki_justage_"):
-            try:
-                ki_data = d.get("ki_justage") or {}
-                    key_map = {
-                        "ki_justage_bodensattigung": "boden_schwelle_ki",
-                        "ki_justage_boden_verkrustung": "boden_trocken_ki",
-                        "ki_justage_regen_hinweis_3h": "regen_hinweis_ki",
-                        "ki_justage_starkregen_1h": "regen_1h_alarm_ki",
-                        "ki_justage_dauerregen_3h": "regen_alarm_ki",
-                        "ki_justage_sturm_hinweis": "sturm_hinweis_ki",
-                        "ki_justage_sturm_alarm": "sturm_alarm_ki"
-                    }
-                    return ki_data.get(key_map[self._key], 0.0)
-            except Exception:
+            ki_data = d.get("ki_justage") or {}
+            key_map = {"ki_justage_bodensattigung":"boden_schwelle_ki","ki_justage_boden_verkrustung":"boden_trocken_ki","ki_justage_regen_hinweis_3h":"regen_hinweis_ki","ki_justage_starkregen_1h":"regen_1h_alarm_ki","ki_justage_dauerregen_3h":"regen_alarm_ki","ki_justage_sturm_hinweis":"sturm_hinweis_ki","ki_justage_sturm_alarm":"sturm_alarm_ki"}
+            return ki_data.get(key_map.get(self._key, ""), 0.0)
+            if False:
                 return 0.0
         g, sp, ag = d["gefahren_index"], d["spitzenwerte_trichter"], d.get("agrar", {})
         m = {
