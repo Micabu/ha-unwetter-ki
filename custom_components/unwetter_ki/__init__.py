@@ -162,7 +162,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         _LOGGER.error(f"Fehler beim Laden der KI-Justage: {e}")
     d = cfg_entry[CONF_RADIUS_KM] / 111.0
     forecast_7d = []
-    punkte = {cfg_entry[CONF_ORT]: (lat, lon), "Sektor Nord (Paunzhausen)": (lat + d * 0.9, lon - d * 0.15), "Sektor Ost (Weihenstephan)": (lat - d * 0.35, lon + d * 1.15), "Sektor Süd (Gremertshausen)": (lat - d * 0.8, lon - d * 0.1), "Sektor West (Viehhausen)": (lat - d * 0.3, lon - d * 1.2)}
+    punkte = {cfg_entry[CONF_ORT]: (lat, lon), "Sektor Nord (Paunzhausen)": (48.4680, 11.6780), "Sektor Ost (Weihenstephan)": (48.4050, 11.7450), "Sektor Süd (Gremertshausen)": (48.3820, 11.6750), "Sektor West (Viehhausen)": (48.4250, 11.6250), "Fern NW (Pfaffenhofen)": (48.5280, 11.5150), "Fern NO (Au Hallertau)": (48.5560, 11.7420), "Fern SO (Moosburg)": (48.4680, 11.9350), "Fern SW (Petershausen)": (48.4100, 11.4720)}
     url_met = "https://api.open-meteo.com/v1/forecast"
     url_dwd = f"https://api.brightsky.dev/alerts?lat={lat}&lon={lon}"
 
