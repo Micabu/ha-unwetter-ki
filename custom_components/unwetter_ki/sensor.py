@@ -50,14 +50,12 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
         if not d: return None
         if self._key == "lern_log":
             try:
-                with open("/config/.storage/unwetter_ki_lern_log.json") as f:
-                    return json.load(f).get("info", "Noch kein Training")
+                return (d.get("lern_log") or {}).get("info", "Noch kein Training")
             except Exception:
                 return "Noch kein Training (Datei fehlt)"
         if self._key.startswith("ki_justage_"):
             try:
-                with open("/config/.storage/unwetter_ki_ki_justage.json") as f:
-                    ki_data = json.load(f)
+                ki_data = d.get("ki_justage") or {}
                     key_map = {
                         "ki_justage_bodensattigung": "boden_schwelle_ki",
                         "ki_justage_boden_verkrustung": "boden_trocken_ki",
@@ -84,10 +82,6 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        if self._key == "lern_log":
-            try:
-                with open("/config/.storage/unwetter_ki_lern_log.json") as f:
-                    return {"details": json.load(f).get("raw_output", "")}
-            except Exception:
-                pass
+        if self._key == "lern_log" and self.coordinator.data:
+            return {"details": (self.coordinator.data.get("lern_log") or {}).get("raw_output", "")}
         return None

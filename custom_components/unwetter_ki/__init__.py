@@ -437,7 +437,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
         "station_status": {"radar": radar_ok, "weihstephan": l_temp is not None, "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
-        "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen
+        "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": (json.load(open("/config/.storage/unwetter_ki_lern_log.json", encoding="utf-8")) if os.path.exists("/config/.storage/unwetter_ki_lern_log.json") else {}), "ki_justage": (json.load(open("/config/.storage/unwetter_ki_ki_justage.json", encoding="utf-8")) if os.path.exists("/config/.storage/unwetter_ki_ki_justage.json") else {})
     }
     github_upload(cfg_entry, status)
     alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
