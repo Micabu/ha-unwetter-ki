@@ -41,7 +41,7 @@ def _read_settings_file():
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
-    settings = {"boden_schwelle": 80.0, "boden_trocken": 22.0, "regen_hinweis": 10.0, "regen_1h_alarm": 20.0, "regen_alarm": 28.0, "sturm_hinweis": 60.0, "sturm_alarm": 85.0, "spritz_wind": 15.0, "empfindlichkeit": 50.0, "strategie": "KI-Gewichtet", "auto_ki": "Aktiv (Guardrails)", "design": "Dunkel"}
+    settings = {"boden_schwelle": 80.0, "boden_trocken": 22.0, "regen_hinweis": 10.0, "regen_1h_alarm": 20.0, "regen_alarm": 28.0, "sturm_hinweis": 60.0, "sturm_alarm": 85.0, "spritz_wind": 15.0, "dauerregen_hinweis": 30.0, "dauerregen_alarm": 45.0, "empfindlichkeit": 50.0, "strategie": "KI-Gewichtet", "auto_ki": "Aktiv (Guardrails)", "design": "Dunkel"}
     settings.update(await hass.async_add_executor_job(_read_settings_file))
     # FIX K5: Ereignisse/Modelle einmalig nach /config/unwetter_ki_daten übernehmen (überschreibt nichts)
     await hass.async_add_executor_job(migriere_daten)
@@ -346,10 +346,12 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             sc = ki_modell.score([r3h/3.0, r3h, float(p.iloc[max(0, idx_now-48):idx_now].sum()), float(b1.iloc[idx_now]), float(b2.iloc[idx_now])])
             
         risiko = min(100.0, round((sc[1] if isinstance(sc, list) else float(sc)) * 100 * (settings["empfindlichkeit"]/50.0), 1))
+        # Dauerregen: größte 24-h-Summe im Fenster -23 h ... +24 h (gefallen + erwartet)
+        r24 = round(float(p.iloc[max(0, idx_now-23):idx_now+25].rolling(24, min_periods=1).sum().max()), 1)
         boeen, c_max = float(w_gst[idx_now:idx_now+3].max()), float(cape.iloc[idx_now:idx_now+3].max())
         # FIX K1: CAPE-Maximum über alle Punkte übernehmen (vorher blieb max_cape immer 0 -> Hagel/Gewitter-Pfad tot)
         max_cape = max(max_cape, c_max)
-        r1h_sek = round(max(float(p.iloc[idx_now:idx_now+3].max()), float(live_data.get("precipitation", 0.0)) if name == cfg_entry[CONF_ORT] else 0.0), 1); r3h = max(r3h, r1h_sek); orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_1h_mm": r1h_sek, "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
+        r1h_sek = round(max(float(p.iloc[idx_now:idx_now+3].max()), float(live_data.get("precipitation", 0.0)) if name == cfg_entry[CONF_ORT] else 0.0), 1); r3h = max(r3h, r1h_sek); orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_24h_mm": r24, "regen_1h_mm": r1h_sek, "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
     max_saett = max((v["bodensaettigung_prozent"] for v in orte_erg.values()), default=0)
     max_boeen = max((v["boeen_kmh"] for v in orte_erg.values()), default=0)
     max_r3h = max((v["regen_3h_mm"] for v in orte_erg.values()), default=0)
@@ -377,7 +379,11 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     dwd_stark = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STARKREGEN","DAUERREGEN","GEWITTER","UNWETTER"]) for x in dwd)
     dwd_sturm = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STURMBÖEN", "SCHWERE STURM", "ORKAN"]) for x in dwd)
     dwd_hagel = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["HAGEL","SCHWERES GEWITTER"]) for x in dwd)
-    hang_flut = (max_1h >= eff_1h) or (max_r3h >= eff_3h) or (dwd_stark and extrem_boden)
+    # Dauerregen-Regel (Rückwärtstest Dez 2023 verpasst): nur Nahbereich, nur bei vollem Boden
+    max_r24 = max((orte_erg[k].get("regen_24h_mm", 0) for k in orte_erg if not k.startswith("Fern")), default=0)
+    dauer_rot = voll and max_r24 >= settings.get("dauerregen_alarm", 45.0)
+    dauer_gelb = voll and max_r24 >= settings.get("dauerregen_hinweis", 30.0)
+    hang_flut = (max_1h >= eff_1h) or (max_r3h >= eff_3h) or (dwd_stark and extrem_boden) or dauer_rot
     sturm_alarm = max_boeen >= settings["sturm_alarm"] or dwd_sturm
     hagel_alarm = (max_cape >= 1500 and (max_r3h >= 3.0 or max_1h >= 2.0)) or dwd_hagel
     alarm_typ = "FLUT" if hang_flut else ("HAGEL" if hagel_alarm else ("STURM" if sturm_alarm else "ALLGEMEIN"))
@@ -385,16 +391,18 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     front_zieht_auf = (front_6h >= 6.0) or (west_r >= 8.0 and west_r > suenz_r + 2.5)
     ki_voralarm = nahe_grenze and front_zieht_auf
     rot = hang_flut or sturm_alarm or hagel_alarm or (max_risiko >= 80 and (max_r3h >= 8.0 or max_1h >= 5.0))
-    gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 70) or len(dwd) > 0
+    gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or dauer_gelb or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 70) or len(dwd) > 0
     ampel = "ROT" if rot else ("GELB" if gelb else "GRUEN")
     titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("KI-VORALARM / AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
     guard_info = f" (KI-Guardrail aktiv: Schwelle auf {eff_1h}mm/h & {eff_3h}mm/3h gesenkt)" if (auto_ki and extrem_boden and (eff_1h < settings["regen_1h_alarm"] or eff_3h < settings["regen_alarm"])) else ""
     if hang_flut and verkrustet: begr = f"Sturzflut-Alarm: Ausgetrockneter Boden ({max_saett}%, {trock_d}d trocken) kann Starkregen ({max_1h}mm/h, {max_r3h}mm/3h) nicht aufnehmen!{guard_info}"
     elif hang_flut and frost_boden: begr = f"Sturzflut-Alarm: Gefrorener Boden ({t_akt}°C) leitet Regen ({max_1h}mm/h, {max_r3h}mm/3h) direkt ins Tal!{guard_info}"
+    elif hang_flut and dauer_rot and max_1h < eff_1h and max_r3h < eff_3h: begr = f"Dauerregen-Flutalarm: {max_r24}mm in 24h auf gesättigten Boden ({max_saett}%) – Gräben, Bäche und Keller beobachten!"
     elif hang_flut: begr = f"Hangabfluss- & Flutalarm: Gesättigter Boden ({max_saett}%) + Starkregen ({max_1h}mm/h, {max_r3h}mm/3h).{guard_info}"
     elif hagel_alarm: begr = f"Hagel- & Schwergewitter-Alarm: Hohe Gewitterenergie (CAPE {int(max_cape)}) im Anmarsch."
     elif sturm_alarm: begr = f"Sturm-Alarm: Schwere Böen bis {max_boeen} km/h erwartet (Schwelle {settings['sturm_alarm']} km/h)."
     elif rot: begr = f"KI-Unwetter-Warnung: Hohes ML-Risiko ({max_risiko}%) bei gesättigtem Boden ({max_saett}%) und einsetzendem Regen ({max_1h}mm/h, {max_r3h}mm/3h)."
+    elif dauer_gelb and not ki_voralarm: begr = f"Dauerregen-Hinweis: {max_r24}mm in 24h bei vollem Boden ({max_saett}%). Pegel und Gräben im Blick behalten."
     elif ki_voralarm: begr = f"KI-Voralarm: Werte liegen knapp unter Grenzwert (Boden {max_saett}%, 1h {max_1h}mm, Böen {max_boeen}km/h) und es zieht eine weitere Front nach (+{front_6h}mm/6h, West {west_r}mm)."
     elif gelb and dwd: begr = f"Amtliche DWD-Warnung aktiv: {dwd[0]['headline']}"
     elif gelb: begr = f"Beobachtung: Erhöhte Werte (Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h). KI überwacht Frontenverlauf."
@@ -481,7 +489,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "forecast_7d": forecast_7d, "ki_mos": mos_data, "chart_24h": chart_24h,
         "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": min(100, round((wb_p/5.0)*100))},
-        "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
+        "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
         "station_status": {"radar": radar_ok, "weihstephan": l_temp is not None, "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},

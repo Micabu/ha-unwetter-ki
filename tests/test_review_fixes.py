@@ -59,11 +59,11 @@ def _stunden():
     return [start + pd.Timedelta(hours=i) for i in range(48 + 7 * 24)]
 
 
-def open_meteo(cape=0.0, regen=0.0):
+def open_meteo(cape=0.0, regen=0.0, boden=0.30):
     t = _stunden()
     n = len(t)
     h = {"time": [x.strftime("%Y-%m-%dT%H:%M") for x in t], "temperature_2m": [15.0] * n, "dew_point_2m": [10.0] * n,
-         "precipitation": [regen] * n, "soil_moisture_0_to_7cm": [0.30] * n, "soil_moisture_7_to_28cm": [0.30] * n,
+         "precipitation": [regen] * n, "soil_moisture_0_to_7cm": [boden] * n, "soil_moisture_7_to_28cm": [0.30] * n,
          "wind_speed_10m": [10.0] * n, "wind_direction_10m": [270.0] * n, "wind_gusts_10m": [30.0] * n, "cape": [cape] * n,
          "uv_index": [2.0] * n, "et0_fao_evapotranspiration": [0.1] * n, "precipitation_probability": [20] * n,
          "relative_humidity_2m": [70] * n, "pressure_msl": [1015.0] * n, "sunshine_duration": [0] * n}
@@ -78,7 +78,7 @@ def brightsky():
                          "relative_humidity": 75, "pressure_msl": 1010.0, "sunshine": 0} for x in t]}
 
 
-def make_get(om="ok", bs="ok", cape=0.0, regen=0.0):
+def make_get(om="ok", bs="ok", cape=0.0, regen=0.0, boden=0.30):
     """om/bs: 'ok' | 'down' (Exception) | 'http500' | 'html' (kein JSON)."""
     def fehler(art):
         if art == "down":
@@ -91,7 +91,7 @@ def make_get(om="ok", bs="ok", cape=0.0, regen=0.0):
                 return fehler(om)
             if params and "models" in params:
                 return Resp({"hourly": {}})
-            return Resp(open_meteo(cape, regen))
+            return Resp(open_meteo(cape, regen, boden))
         if "brightsky" in url and "/weather" in url:
             return fehler(bs) if bs != "ok" else Resp(brightsky())
         if "brightsky" in url:
@@ -174,6 +174,28 @@ class TestK3K4Ausfall(Basis):
         self.assertEqual(st["trichter_vergleich"], {})
         self.assertIn(st["ampel"], ("GRUEN", "GELB", "ROT"))
         self.assertTrue(os.path.exists(f"{STORE}/unwetter_ki_heartbeat.json"))
+
+
+class TestBodenUndDauerregen(Basis):
+    def test_boden_skala(self):
+        self.assertEqual(uk._boden_pct(0.15), 0)
+        self.assertEqual(uk._boden_pct(0.45), 100)
+        self.assertEqual(uk._boden_pct(0.30), 50)       # alt: 71 %
+        self.assertAlmostEqual(uk._boden_m3(50), 0.30)
+
+    def test_dauerregen_rot_bei_vollem_boden(self):
+        st = self.lauf(regen=2.0, boden=0.44)             # 48 mm/24h, 97 %
+        self.assertEqual(st["ampel"], "ROT")
+        self.assertTrue(st["ki_begruendung"].startswith("Dauerregen-Flutalarm"))
+        self.assertEqual(st["spitzenwerte_trichter"]["regen_24h_mm"], 48.0)
+
+    def test_dauerregen_gelb(self):
+        st = self.lauf(regen=1.5, boden=0.44)             # 36 mm/24h
+        self.assertEqual(st["ampel"], "GELB")
+
+    def test_kein_dauerregen_bei_trockenem_boden(self):
+        st = self.lauf(regen=2.0, boden=0.30)
+        self.assertFalse(st["ki_begruendung"].startswith("Dauerregen"))
 
 
 class TestK5Datenablage(Basis):
