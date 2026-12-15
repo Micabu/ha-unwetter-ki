@@ -111,17 +111,16 @@ def _get_hydro_und_umkreis(lat, lon):
         c = json.load(open(cf, encoding="utf-8"))
         if time.time() - c.get("ts", 0) < 900: return c["pegel"], c["umkreis"]
     except Exception: pass
-    pegel, stationen = {}, [("Moosach (Freising)", "freising-16518502"), ("Glonn (Hohenkammer)", "hohenkammer-16686008"), ("Amper (Inkofen)", "inkofen-16607001"), ("Isar (Freising)", "freising-16006500")]
+    pegel, stationen = {}, [("Moosach (Freising)", "freising-16518502", 40, 130), ("Glonn (Hohenkammer)", "hohenkammer-16686008", 35, 150), ("Amper (Inkofen)", "inkofen-16607001", 50, 220), ("Isar (Freising)", "freising-16006500", 15, 230)]
     hnd_base = "https://www." + "hnd.bayern." + "de/pegel/isar/"
-    for label, slug in stationen:
+    for label, slug, p_min, p_max in stationen:
         try:
             html = requests.get(f"{hnd_base}{slug}/tabelle?methode=wasserstand", timeout=8).text
-            rows = re.findall(r"<tr[^>]*>\s*<td[^>]*>([^<]+)</td>\s*<td[^>]*>([^<]+)</td>", html)
-            if rows:
-                w0 = float(rows[0][1].replace(",", "."))
-                w1 = float(rows[min(3, len(rows)-1)][1].replace(",", "."))
+            vals = [float(re.sub(r"<[^>]+>", "", b).strip().replace(",", ".")) for _, b in re.findall(r"<tr[^>]*>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>", html, re.S) if re.match(r"^\d+(?:[.,]\d+)?$", re.sub(r"<[^>]+>", "", b).strip())]
+            if vals:
+                w0, w1 = vals[0], vals[min(3, len(vals)-1)]
                 diff = round(w0 - w1, 1)
-                pegel[label] = {"cm": w0, "trend": "steigend" if diff >= 3 else ("fallend" if diff <= -3 else "stabil"), "diff_cm": diff}
+                pegel[label] = {"cm": w0, "min_cm": p_min, "max_cm": p_max, "trend": "steigend" if diff >= 3 else ("fallend" if diff <= -3 else "stabil"), "diff_cm": diff}
         except Exception: pass
     umkreis, bs_a = [], "https://api." + "brightsky." + "dev/alerts"
     for n_name, dlat, dlon in [("Dachau", 0.0, -0.25), ("Pfaffenhofen", 0.18, -0.15), ("Erding", -0.10, 0.22), ("Landshut", 0.15, 0.35), ("München-Nord", -0.18, -0.05)]:
