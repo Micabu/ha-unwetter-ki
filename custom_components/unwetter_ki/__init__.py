@@ -193,6 +193,9 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
 
     # FIX K3: Variablen, die sonst nur im Sünzhausen-Durchlauf entstehen, vorbelegen (Punkt darf ausfallen)
     mos_data = {"bias": {}, "treffer_quote": {}}
+    # FIX K4: live_data/radar_ok/Heimwerte vor der Schleife anlegen (Brightsky liefert kein "current")
+    live_data, radar_ok = {}, False
+    home_press_now, home_press_3h, home_wind_now = 1013.0, 1013.0, 0.0
     jetzt = pd.Timestamp.now().floor("h")
     for name, (plat, plon) in punkte.items():
         # FIX K3: Open-Meteo -> Brightsky-Fallback -> Punkt überspringen; kein Abbruch des ganzen Laufs
@@ -206,8 +209,9 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         h = res["hourly"]
         
         # --- LIVE DATEN & RADAR ABRUFEN ---
-        if name == cfg_entry[CONF_ORT] and "current" in res:
-            live_data = res["current"]
+        if name == cfg_entry[CONF_ORT]:
+            live_data = dict(res.get("current") or {})
+            # Radar auch im Brightsky-Fallback abfragen
             radar_rain, radar_ok = _get_radar_rain_rate(plat, plon)
             if radar_rain > 0.1:
                 live_data["precipitation"] = radar_rain
@@ -248,6 +252,9 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
 
         if name == cfg_entry[CONF_ORT]:
             mod_detail = m_werte
+            # FIX K4 (+M5): Druck/Wind von Sünzhausen merken statt col/idx_now der letzten Schleifenrunde
+            _pr, _ws = col("pressure_msl"), col("wind_speed_10m")
+            home_press_now, home_press_3h, home_wind_now = float(_pr.iloc[idx_now]), float(_pr.iloc[max(0, idx_now-3)]), float(_ws.iloc[idx_now])
             chart_24h["labels"] = [x.strftime("%H:%M") for x in t[max(0, idx_now-11):idx_now+13]]
             t_now, t_min24 = float(temp.iloc[idx_now]), float(temp.iloc[idx_now:idx_now+24].min())
             w_now, uv_max = float(w_spd.iloc[idx_now]), float(uv.iloc[idx_now:idx_now+24].max())
@@ -417,14 +424,13 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     ki_regen_prob = max(max_eps_prob, min(100, round((float(agrar.get("regen_prob_3h", 0)) * 0.4) + ((mod_hits / 3.0) * 100 * 0.6))))
     if max_r3h >= 0.3 and ki_regen_prob < 65: ki_regen_prob = 75
     # --- LIVE DATEN SICHER LADEN ---
-    l_rain = float(live_data.get("precipitation") or 0) if 'live_data' in locals() else 0.0
-    l_temp = float(live_data.get("temperature_2m") or t_akt) if 'live_data' in locals() else t_akt
-    l_press = float(live_data.get("pressure_msl") or col("pressure_msl").iloc[idx_now]) if 'live_data' in locals() else 1013.0
-    l_wind = float(live_data.get("wind_speed_10m") or col("wind_speed_10m").iloc[idx_now]) if 'live_data' in locals() else 0.0
-    l_gusts = float(live_data.get("wind_gusts_10m") or 0) if 'live_data' in locals() else 0.0
-    press_3h_ago = float(col("pressure_msl").iloc[max(0, idx_now-3)]) if 'col' in locals() and 'idx_now' in locals() else 1013.0
-    press_drop = press_3h_ago - l_press
-    radar_ok = locals().get('radar_ok', False)
+    # FIX K4: keine locals()-Konstrukte mehr, live_data ist immer ein Dict
+    l_rain = float(live_data.get("precipitation") or 0)
+    l_temp = float(live_data.get("temperature_2m") or t_akt)
+    l_press = float(live_data.get("pressure_msl") or home_press_now)
+    l_wind = float(live_data.get("wind_speed_10m") or home_wind_now)
+    l_gusts = float(live_data.get("wind_gusts_10m") or 0)
+    press_drop = home_press_3h - l_press
     def _ml_sub(fn, fmap):
         try:
             mp = "/config/custom_components/unwetter_ki/" + fn
