@@ -352,3 +352,18 @@ class TestV250(Basis):
 
     def test_hitze_34_nur_gelb(self):
         self.assertEqual(self.lauf(temp=34.0)["ampel"], "GELB")
+
+    def test_plausi_ohne_station_gelb(self):
+        d = self.lauf()
+        self.assertEqual(d["plausi"]["stufe"], "GELB")
+        self.assertIn("Keine Messwerte", d["plausi"]["text"])
+
+    def test_plausi_temperatur_weicht_stark_ab(self):
+        d = self.lauf(st=True)  # Modell 15 °C, Station 4,2 °C
+        self.assertEqual(d["plausi"]["stufe"], "ROT")
+        self.assertIn("Abweichung 10.8", d["plausi"]["text"])
+
+    def test_plausi_passt(self):
+        d = self.lauf(st=True, temp=5.0)
+        chk = {x["check"]: x["stufe"] for x in d["plausi"]["pruefungen"]}
+        self.assertEqual(chk["Temperatur"], "GRUEN")

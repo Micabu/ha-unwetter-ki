@@ -18,6 +18,7 @@ SENSOREN = [
     ("regen_3h", "Regen-Vorschau (3h)", "mm", "mdi:weather-rainy", True),
     ("modell_check", "Wettermodell-Abgleich", None, "mdi:weather-cloudy-clock", False),
     ("aktualisiert", "Letztes KI-Update (Watchdog)", None, "mdi:clock-check", False),
+    ("plausi", "Plausibilitäts-Check (Kontrolllicht)", None, "mdi:check-decagram", False),
     ("lern_log", "KI-Lern-Protokoll", None, "mdi:brain", False),
     ("ki_justage_bodensattigung", "KI-Justage: Bodensättigung", "%", "mdi:water-percent", True),
     ("ki_justage_boden_verkrustung", "KI-Justage: Boden-Verkrustung", "%", "mdi:landslide", True),
@@ -67,12 +68,16 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
             "hagel_risiko": g["hagel_prozent"], "blitz_risiko": g["blitz_gewitter_prozent"],
             "boeen": sp["max_boeen_kmh"], "bodensaettigung": sp["bodensaettigung_prozent"],
             "regen_dauer": sp["regen_dauer_std"], "regen_3h": sp["regen_3h_mm"],
-            "modell_check": d["modell_check"], "aktualisiert": d["aktualisiert"]
+            "modell_check": d["modell_check"], "aktualisiert": d["aktualisiert"],
+            "plausi": (d.get("plausi") or {}).get("stufe")
         }
         return m.get(self._key)
 
     @property
     def extra_state_attributes(self):
+        if self._key == "plausi" and self.coordinator.data:
+            pl = self.coordinator.data.get("plausi") or {}
+            return {"text": pl.get("text", ""), **{x["check"]: f"{x['stufe']}: {x['text']}" for x in pl.get("pruefungen", [])}}
         if self._key == "lern_log" and self.coordinator.data:
             return {"details": (self.coordinator.data.get("lern_log") or {}).get("raw_output", "")}
         return None

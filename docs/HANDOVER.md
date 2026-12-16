@@ -90,3 +90,6 @@
 * Stufe ORANGE (Michael 16.12.): Waldbrand Stufe 4–5, Hitze ≥ 35 °C (vorher ROT ab 34 °C), UV ≥ 8 nur Kachel. Eine leise Telegram-Nachricht beim Eintritt, keine Serie/kein Wecker. Waldbrand/Hitze nie ROT. Spätfrost ≤ −2 °C jetzt GELB (vorher wirkungslos).
 * Nachttraining 03:00 nur bei Schalter „KI-Auto-Lernmodus“ an. Alte YAML-Automation „Nächtliches Auto-Training“ (falsche Entity) löschen.
 * Open-Meteo: zweiter Versuch nach 3 s bei 503/Timeout. MIT-Lizenz in beiden Repos.
+
+## v2.6.0 (16.12.2026) – Kontrolllicht
+* `status.plausi` + Sensor „Plausibilitäts-Check (Kontrolllicht)“: GRÜN/GELB/ROT. Prüft Punkte (9/5), Radar, Stationsalter, Temperatur Modell vs. Station (GELB ≥ 5 °C, ROT ≥ 8 °C), Druck (≥ 5 hPa), Regen gemessen aber Modell/Radar trocken, Böen. Ändert die Ampel nicht.
