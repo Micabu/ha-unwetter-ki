@@ -1,4 +1,4 @@
-# Unwetter-Wächter Sünzhausen – Dashboard v3.2 (16.12.2026, braucht Integration v2.7.1)
+# Unwetter-Wächter Sünzhausen – Dashboard v3.3 (16.12.2026, braucht Integration v2.7.2)
 # Braucht: Mushroom, card-mod, mini-graph-card, weather-radar-card (bei dir installiert).
 # Wird als NEUES Dashboard angelegt bzw. ersetzt den Inhalt von "Unwetter-Wächter".
 title: Unwetter-Wächter
@@ -366,7 +366,7 @@ views:
         cards:
           - type: custom:mushroom-template-card
             entity: sensor.unwetter_ki_sunzhausen_glatte_gefahr
-            primary: Glätte
+            primary: "Glätte"
             secondary: "{{ state_attr(entity, 'text') or 'keine Daten' }}"
             icon: mdi:snowflake-alert
             color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
@@ -499,7 +499,7 @@ views:
         cards:
           - type: custom:mushroom-template-card
             entity: sensor.unwetter_ki_sunzhausen_hitze
-            primary: Hitze
+            primary: "Hitze · {{ states('sensor.unwetter_ki_sunzhausen_temperatur_messung') }} °C"
             secondary: "{{ state_attr(entity, 'text') or 'keine Daten' }}"
             icon: mdi:thermometer-high
             color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
@@ -517,20 +517,21 @@ views:
             conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Stunde}]
             card:
                 type: custom:mini-graph-card
-                entities: [sensor.unwetter_ki_sunzhausen_hitze]
+                entities: [sensor.unwetter_ki_sunzhausen_temperatur_messung]
                 show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
                 hours_to_show: 1
                 points_per_hour: 12
-                lower_bound: 0
-                upper_bound: 3
-                smoothing: false
+                lower_bound: -15
+                upper_bound: 38
+                smoothing: true
                 line_width: 3
                 height: 90
                 color_thresholds:
-                - {value: 0, color: "#2ee59d"}
-                - {value: 1, color: "#ffd23f"}
-                - {value: 2, color: "#ff8a00"}
-                - {value: 3, color: "#ff3b5c"}
+                - {value: -30, color: "#5b8cff"}
+                - {value: 0, color: "#00e5ff"}
+                - {value: 20, color: "#2ee59d"}
+                - {value: 30, color: "#ffd23f"}
+                - {value: 35, color: "#ff3b5c"}
                 card_mod:
                   style: |
                     ha-card {
@@ -543,20 +544,21 @@ views:
             conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Tag}]
             card:
                 type: custom:mini-graph-card
-                entities: [sensor.unwetter_ki_sunzhausen_hitze]
+                entities: [sensor.unwetter_ki_sunzhausen_temperatur_messung]
                 show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
                 hours_to_show: 24
                 points_per_hour: 2
-                lower_bound: 0
-                upper_bound: 3
-                smoothing: false
+                lower_bound: -15
+                upper_bound: 38
+                smoothing: true
                 line_width: 3
                 height: 90
                 color_thresholds:
-                - {value: 0, color: "#2ee59d"}
-                - {value: 1, color: "#ffd23f"}
-                - {value: 2, color: "#ff8a00"}
-                - {value: 3, color: "#ff3b5c"}
+                - {value: -30, color: "#5b8cff"}
+                - {value: 0, color: "#00e5ff"}
+                - {value: 20, color: "#2ee59d"}
+                - {value: 30, color: "#ffd23f"}
+                - {value: 35, color: "#ff3b5c"}
                 card_mod:
                   style: |
                     ha-card {
@@ -569,20 +571,21 @@ views:
             conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Woche}]
             card:
                 type: custom:mini-graph-card
-                entities: [sensor.unwetter_ki_sunzhausen_hitze]
+                entities: [sensor.unwetter_ki_sunzhausen_temperatur_messung]
                 show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
                 hours_to_show: 168
                 points_per_hour: 0.5
-                lower_bound: 0
-                upper_bound: 3
-                smoothing: false
+                lower_bound: -15
+                upper_bound: 38
+                smoothing: true
                 line_width: 3
                 height: 90
                 color_thresholds:
-                - {value: 0, color: "#2ee59d"}
-                - {value: 1, color: "#ffd23f"}
-                - {value: 2, color: "#ff8a00"}
-                - {value: 3, color: "#ff3b5c"}
+                - {value: -30, color: "#5b8cff"}
+                - {value: 0, color: "#00e5ff"}
+                - {value: 20, color: "#2ee59d"}
+                - {value: 30, color: "#ffd23f"}
+                - {value: 35, color: "#ff3b5c"}
                 card_mod:
                   style: |
                     ha-card {
@@ -595,12 +598,12 @@ views:
             conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Monat}]
             card:
                 type: statistics-graph
-                entities: [{entity: sensor.unwetter_ki_sunzhausen_hitze, name: Hitze}]
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_temperatur_messung, name: Hitze}]
                 days_to_show: 30
                 period: day
                 chart_type: line
-                stat_types: [max]
-                hide_legend: true
+                stat_types: [min, mean, max]
+                hide_legend: false
                 card_mod:
                   style: |
                     ha-card {
@@ -613,12 +616,12 @@ views:
             conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Jahr}]
             card:
                 type: statistics-graph
-                entities: [{entity: sensor.unwetter_ki_sunzhausen_hitze, name: Hitze}]
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_temperatur_messung, name: Hitze}]
                 days_to_show: 365
                 period: week
                 chart_type: line
-                stat_types: [max]
-                hide_legend: true
+                stat_types: [min, mean, max]
+                hide_legend: false
                 card_mod:
                   style: |
                     ha-card {
@@ -632,7 +635,7 @@ views:
         cards:
           - type: custom:mushroom-template-card
             entity: sensor.unwetter_ki_sunzhausen_uv_belastung
-            primary: UV
+            primary: "UV · {{ states('sensor.unwetter_ki_sunzhausen_uv_index_heute_max') }}"
             secondary: "{{ state_attr(entity, 'text') or 'keine Daten' }}"
             icon: mdi:white-balance-sunny
             color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
@@ -650,20 +653,20 @@ views:
             conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Stunde}]
             card:
                 type: custom:mini-graph-card
-                entities: [sensor.unwetter_ki_sunzhausen_uv_belastung]
+                entities: [sensor.unwetter_ki_sunzhausen_uv_index_heute_max]
                 show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
                 hours_to_show: 1
                 points_per_hour: 12
                 lower_bound: 0
-                upper_bound: 3
-                smoothing: false
+                upper_bound: 11
+                smoothing: true
                 line_width: 3
                 height: 90
                 color_thresholds:
                 - {value: 0, color: "#2ee59d"}
-                - {value: 1, color: "#ffd23f"}
-                - {value: 2, color: "#ff8a00"}
-                - {value: 3, color: "#ff3b5c"}
+                - {value: 3, color: "#ffd23f"}
+                - {value: 6, color: "#ff8a00"}
+                - {value: 8, color: "#ff3b5c"}
                 card_mod:
                   style: |
                     ha-card {
@@ -676,20 +679,20 @@ views:
             conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Tag}]
             card:
                 type: custom:mini-graph-card
-                entities: [sensor.unwetter_ki_sunzhausen_uv_belastung]
+                entities: [sensor.unwetter_ki_sunzhausen_uv_index_heute_max]
                 show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
                 hours_to_show: 24
                 points_per_hour: 2
                 lower_bound: 0
-                upper_bound: 3
-                smoothing: false
+                upper_bound: 11
+                smoothing: true
                 line_width: 3
                 height: 90
                 color_thresholds:
                 - {value: 0, color: "#2ee59d"}
-                - {value: 1, color: "#ffd23f"}
-                - {value: 2, color: "#ff8a00"}
-                - {value: 3, color: "#ff3b5c"}
+                - {value: 3, color: "#ffd23f"}
+                - {value: 6, color: "#ff8a00"}
+                - {value: 8, color: "#ff3b5c"}
                 card_mod:
                   style: |
                     ha-card {
@@ -702,20 +705,20 @@ views:
             conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Woche}]
             card:
                 type: custom:mini-graph-card
-                entities: [sensor.unwetter_ki_sunzhausen_uv_belastung]
+                entities: [sensor.unwetter_ki_sunzhausen_uv_index_heute_max]
                 show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
                 hours_to_show: 168
                 points_per_hour: 0.5
                 lower_bound: 0
-                upper_bound: 3
-                smoothing: false
+                upper_bound: 11
+                smoothing: true
                 line_width: 3
                 height: 90
                 color_thresholds:
                 - {value: 0, color: "#2ee59d"}
-                - {value: 1, color: "#ffd23f"}
-                - {value: 2, color: "#ff8a00"}
-                - {value: 3, color: "#ff3b5c"}
+                - {value: 3, color: "#ffd23f"}
+                - {value: 6, color: "#ff8a00"}
+                - {value: 8, color: "#ff3b5c"}
                 card_mod:
                   style: |
                     ha-card {
@@ -728,12 +731,12 @@ views:
             conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Monat}]
             card:
                 type: statistics-graph
-                entities: [{entity: sensor.unwetter_ki_sunzhausen_uv_belastung, name: UV}]
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_uv_index_heute_max, name: UV}]
                 days_to_show: 30
                 period: day
                 chart_type: line
-                stat_types: [max]
-                hide_legend: true
+                stat_types: [min, mean, max]
+                hide_legend: false
                 card_mod:
                   style: |
                     ha-card {
@@ -746,12 +749,12 @@ views:
             conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Jahr}]
             card:
                 type: statistics-graph
-                entities: [{entity: sensor.unwetter_ki_sunzhausen_uv_belastung, name: UV}]
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_uv_index_heute_max, name: UV}]
                 days_to_show: 365
                 period: week
                 chart_type: line
-                stat_types: [max]
-                hide_legend: true
+                stat_types: [min, mean, max]
+                hide_legend: false
                 card_mod:
                   style: |
                     ha-card {
@@ -765,7 +768,7 @@ views:
         cards:
           - type: custom:mushroom-template-card
             entity: sensor.unwetter_ki_sunzhausen_waldbrand_gefahr
-            primary: Waldbrand
+            primary: "Waldbrand"
             secondary: "{{ state_attr(entity, 'text') or 'keine Daten' }}"
             icon: mdi:pine-tree-fire
             color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
@@ -898,7 +901,7 @@ views:
         cards:
           - type: custom:mushroom-template-card
             entity: sensor.unwetter_ki_sunzhausen_spatfrost
-            primary: Spätfrost
+            primary: "Spätfrost"
             secondary: "{{ state_attr(entity, 'text') or 'keine Daten' }}"
             icon: mdi:snowflake-thermometer
             color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"

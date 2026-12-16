@@ -1,4 +1,4 @@
-# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v2.7.1)
+# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v2.7.2)
 
 Ein lokales hydrometeorologisches Frühwarnsystem für Home Assistant (entwickelt für Raspberry Pi 5 / HA OS). Die Integration verbindet DWD-Radar, eine echte DWD-Messstation, Ensemble-Vorhersagen, regionale Pegel und drei getrennte Machine-Learning-Modelle. Daraus berechnet sie alle 10 Minuten eine Ampel für **Sturzflut/Hangabfluss**, **Dauerregen**, **Sturm** und **Hagel**.
 

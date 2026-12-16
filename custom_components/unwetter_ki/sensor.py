@@ -1,5 +1,5 @@
 import json
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorEntity, SensorStateClass, SensorDeviceClass
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN, CONF_ORT
 
@@ -24,6 +24,8 @@ SENSOREN = [
     ("waldbrand", "Waldbrand-Gefahr", None, "mdi:pine-tree-fire", True),
     ("hitze", "Hitze", None, "mdi:thermometer-high", True),
     ("spaetfrost", "Spätfrost", None, "mdi:snowflake-thermometer", True),
+    ("temperatur", "Temperatur (Messung)", "°C", "mdi:thermometer", True),
+    ("uv_index", "UV-Index (heute max.)", "UV", "mdi:sun-wireless", True),
     ("besucher", "Webseiten-Aufrufe", "Aufrufe", "mdi:account-eye", True),
     ("lern_log", "KI-Lern-Protokoll", None, "mdi:brain", False),
     ("ki_justage_bodensattigung", "KI-Justage: Bodensättigung", "%", "mdi:water-percent", True),
@@ -51,6 +53,7 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_native_unit_of_measurement = unit
         self._attr_icon = icon
+        if key == "temperatur": self._attr_device_class = SensorDeviceClass.TEMPERATURE
         if is_stat: self._attr_state_class = SensorStateClass.TOTAL_INCREASING if key == "besucher" else SensorStateClass.MEASUREMENT
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": f"Unwetter-KI ({entry.data[CONF_ORT]})", "manufacturer": "Micabu KI"}
 
@@ -80,6 +83,8 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
             "modell_check": d["modell_check"], "aktualisiert": d["aktualisiert"],
             "plausi": (d.get("plausi") or {}).get("stufe"),
             "besucher": d.get("besucher"),
+            "temperatur": (d.get("station") or {}).get("temp") if (d.get("station") or {}).get("temp") is not None else (d.get("agrar") or {}).get("temp"),
+            "uv_index": (d.get("agrar") or {}).get("uv"),
             **{k: STUFE_ZAHL.get(((d.get("gefahren_check") or {}).get(k) or {}).get("stufe")) for k in GEFAHREN}
         }
         return m.get(self._key)
@@ -89,6 +94,11 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
         if self._key == "plausi" and self.coordinator.data:
             pl = self.coordinator.data.get("plausi") or {}
             return {"text": pl.get("text", ""), **{x["check"]: f"{x['stufe']}: {x['text']}" for x in pl.get("pruefungen", [])}}
+        if self._key == "temperatur" and self.coordinator.data:
+            st = self.coordinator.data.get("station") or {}
+            return {"quelle": f"DWD-Station {st.get('name', 'Weihenstephan')}" if st.get("temp") is not None else "Wettermodell (Station nicht erreichbar)"}
+        if self._key == "uv_index":
+            return {"quelle": "Open-Meteo Vorhersage, Tageshöchstwert (keine UV-Messstation in der Nähe)"}
         if self._key in GEFAHREN and self.coordinator.data:
             g = ((self.coordinator.data.get("gefahren_check") or {}).get(self._key)) or {}
             return {"stufe": g.get("stufe", ""), "text": g.get("text", ""), "skala": "0 = Grün, 1 = Gelb, 2 = Orange, 3 = Rot"}
