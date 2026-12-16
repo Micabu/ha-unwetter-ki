@@ -1,4 +1,4 @@
-# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v2.5.0)
+# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v2.6.0)
 
 ## 1. Strikte Arbeitsregeln (Unbedingt einhalten!)
 * **Code-Limit:** Terminal-Blöcke maximal 15–30 Zeilen lang (längere Blöcke schneidet der Browser ab).

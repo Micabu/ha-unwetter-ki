@@ -1,33 +1,46 @@
-# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v2.4.0)
+# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v2.6.0)
 
-Ein lokales, edge-basiertes hydrometeorologisches Frühwarnsystem für Home Assistant (entwickelt für Raspberry Pi 5 / HA OS). Die Integration kombiniert hochauflösende DWD-Radardaten, probabilistische Ensemble-Vorhersagen, regionale Flusspegel und drei physikalisch getrennte Machine-Learning-Modelle zur präzisen Vorhersage von **Sturzfluten/Hangabfluss**, **Sturm/Orkan** und **Hagel/Konvektion**.
+Ein lokales hydrometeorologisches Frühwarnsystem für Home Assistant (entwickelt für Raspberry Pi 5 / HA OS). Die Integration verbindet DWD-Radar, eine echte DWD-Messstation, Ensemble-Vorhersagen, regionale Pegel und drei getrennte Machine-Learning-Modelle. Daraus berechnet sie alle 10 Minuten eine Ampel für **Sturzflut/Hangabfluss**, **Dauerregen**, **Sturm** und **Hagel**.
 
-## 🔬 Wissenschaftliche Methodik & Architektur (v2.4.0)
+> Privates Projekt ohne Gewähr. Ersetzt keine amtlichen Warnungen (DWD WarnWetter, NINA, Hochwassernachrichtendienst Bayern). Bei Gefahr: 112.
 
-### 1. Multi-Hazard-KI (3 getrennte Spezial-Modelle, Pure Numpy)
-Um gegenseitige Feature-Verwässerung zu vermeiden, nutzt das System drei spezialisierte Modelle (Logistische Regression auf 5+ Jahren / > 2.175 Tagen Reanalyse- & Live-Daten):
-- **🌊 Flut & Hangabfluss (AUC 0.82):** Bewertet 1h-, 3h- und 24h-Niederschlag, Oberbodenfeuchte (`soil_moisture_0`) und den Oberflächenabfluss-Index (`runoff_index`).
-- **💨 Sturm & Orkan (AUC 0.83):** Bewertet Spitzenböen (`wind_gusts_max`), 3h-Luftdruckabfall (`pressure_drop_3h`) und Sturmtief-Niederschlag.
-- **🧊 Hagel & Konvektion (AUC 0.86):** Trainiert auf dokumentierte Hagel- & Superzellen-Ereignisse aus Freising/Oberbayern anhand konvektiver Niederschlags-Spitzen, Druckabfall und Sommer-Konvektion.
-- **Selbstlernen & XAI:** Nächtliches Neutraining um 03:00 Uhr + interaktives Telegram-Feedback (`✅ Treffer` / `❌ Fehlalarm`). Alle 3 AUC-Werte und Gewichts-Änderungen erscheinen transparent in Home Assistant.
+## 🔬 Methodik (v2.6.0)
 
-### 2. Multi-Modell-Ensemble, KI-MOS & Reality-Check
-- **19-Member-Ensemble (ICON-D2 EPS):** Echte Eintrittswahrscheinlichkeiten aus 19 streuenden DWD-Ensemble-Läufen.
-- **Multi-Modell-Fusion & KI-MOS:** Kombiniert **DWD ICON-D2**, **ECMWF IFS** und **NOAA GFS** inklusive täglicher Bias-Korrektur (Model Output Statistics) anhand realer Messwerte.
-- **DWD-Radar (RADOLAN-RW) & Station Weihenstephan:** Alle 10 Minuten Abgleich des 1,1-km-Radarkomposits (HDF5 / polar-stereografisch) mit den Live-Messwerten vor Ort.
-- **2-stufiges 360°-Radar (9 Sektoren: Zentrum + 5-km-Nahring & 14-km-Fernring) & Umkreis-Hydrologie:** Überwacht Zentrum, Sektor West & Sektor Süd, 5 Nachbarlandkreise (DWD BrightSky) sowie Live-Pegel vom HND Bayern (Moosach, Glonn, Amper, Isar).
+### 1. Daten
+- **9 Punkte in zwei Ringen:** Zentrum, Nahring ca. 5 km (N/O/S/W), Fernring ca. 15–19 km (NW/NO/SO/SW) für Zulauf-Erkennung.
+- **Wettermodelle:** Open-Meteo Best Match (stündlich, −48 h bis +7 Tage) plus **ICON-D2**, **ECMWF IFS** und **GFS**, über die Uhrzeit ausgerichtet.
+- **Ensemble:** 20 Läufe ICON-D2-EPS (Open-Meteo Ensemble-API) → Regenwahrscheinlichkeit.
+- **DWD-Radar RADOLAN-RW** an den 5 Nahpunkten (3×3-Pixel-Maximum, veraltete Bilder > 120 min gelten als Ausfall).
+- **DWD-Station Weihenstephan** (über Bright Sky): echte Messwerte für Temperatur, Taupunkt, Feuchte, Druck, Wind, Böen, Regen, Sonne, Bewölkung, Sicht.
+- **DWD-Warnungen** für Freising und 5 Nachbarkreise, **Pegel** Moosach, Glonn, Amper, Isar (HND Bayern, nur informativ).
 
-### 3. KI-Guardrails, Alarmierung & 24/7-Ausfallsicherheit
-- **Bodenphysik-Guardrails:** Dynamische Absenkung der Flutschwellen bei gesättigtem (> 80 %), verkrustetem (< 22 %) oder gefrorenem Boden (<= 0 °C); saisonaler Spätfrost-Check (April–Oktober).
-- **Stufe ORANGE (Vorwarnung, ab v2.5.0):** Waldbrand Stufe 4–5 und Hitze ab 35 °C lösen keinen Alarm aus, sondern eine einzelne leise Telegram-Nachricht. Flut, Sturm, Hagel und Glatteis bleiben ROT.
-- **Wecker-Alarmierung:** 3-fache Telegram-Alarmserie bei ROT inklusive `@Benutzername`-Erwähnung (umgeht Gruppen-Stummschaltung) + optionalem kritischem Push über die Home Assistant Companion App.
-- **24/7-Schutz:** Automatischer BrightSky-Fallback bei Open-Meteo-Ausfall + externer Dead-Man's-Switch (Heartbeat-Ping, z. B. Healthchecks.io).
+### 2. KI-Modelle (nur numpy)
+L2-regularisierte logistische Regression mit Klassengewichten, Blockweise kreuzvalidiert:
+- **🌊 Flut (AUC 0.82):** Regen 1 h / 3 h / 24 h, Bodenfeuchte, Abflussindex.
+- **💨 Sturm (AUC 0.83):** Spitzenböen, 3-h-Druckabfall, Regen 3 h.
+- **🧊 Hagel (AUC 0.86):** konvektive Regenspitze (April–September), Druckabfall, Bodenfeuchte.
+- **Lernen:** Neutraining täglich 03:00 Uhr (Schalter „KI-Auto-Lernmodus“) und nach Telegram-Rückmeldung (`✅ Treffer` / `❌ Fehlalarm`). Schwellen werden innerhalb fester Grenzen nachjustiert und sind einzeln sperrbar.
+
+### 3. Regeln und Ampel
+- **ROT:** Regen ≥ 20 mm/h oder ≥ 28 mm/3 h (bei vollem, gefrorenem oder verkrustetem Boden 12 / 18 mm), Dauerregen ≥ 45 mm/24 h bei vollem Boden, Böen ≥ 85 km/h, Hagel (CAPE ≥ 1.500 J/kg + Regen), Glatteis, passende DWD-Warnungen.
+- **ORANGE (Vorwarnung):** Waldbrand Stufe 4–5, Hitze ab 35 °C. Eine leise Telegram-Nachricht, nie ROT, kein Wecker.
+- **GELB:** Hinweise (z. B. Dauerregen ≥ 30 mm/24 h, Böen ≥ 60 km/h, KI-Voralarm, Glätte, Spätfrost, DWD-Warnung).
+- Bodenfeuchte-Skala 0,15–0,45 m³/m³ = 0–100 %.
+
+### 4. Alarmierung und Ausfallsicherheit
+- **ROT:** Telegram-Alarmserie mit `@Benutzername`-Erwähnung, optional kritischer Push über die HA-App, automatische Entwarnung.
+- **Kontrolllicht (Plausibilitäts-Check):** prüft bei jedem Lauf Punkte, Radar, Stationsalter, Modell gegen echte Messung (Temperatur, Druck, Regen, Böen). Sensor „Plausibilitäts-Check (Kontrolllicht)“, ändert die Ampel nicht.
+- **Ausfälle:** Open-Meteo zweiter Versuch bei 503/Timeout, sonst Bright Sky; einzelne Dienste brechen den Lauf nie ab.
+- **Heartbeat:** optionaler Ping an Healthchecks.io meldet einen Ausfall von Rechner oder Internet.
+- Validierung inkl. Rückwärtstest an 6 echten Ereignissen: siehe Doku in der Web-App.
 
 ## 🚀 Installation via HACS
 1. **HACS** → **Integrationen** → Drei Punkte oben rechts → **Benutzerdefinierte Repositories**.
 2. Repository `Micabu/ha-unwetter-ki` (Kategorie: **Integration**) hinzufügen, herunterladen und Home Assistant neu starten.
 3. Unter **Einstellungen → Geräte & Dienste → + Integration hinzufügen** nach **„Unwetter- & Flut-KI Wächter“** suchen.
+4. Optional unter **Konfigurieren**: Telegram, GitHub (für die Web-App), @Erwähnungen, HA-App-Wecker, Heartbeat-URL.
 
+Gelernte Ereignisse und Modelle liegen in `/config/unwetter_ki_daten` und überleben Updates.
 
 ## Lizenz
 MIT-Lizenz, siehe [LICENSE](LICENSE). Der Code darf genutzt und angepasst werden, der Urheberhinweis muss erhalten bleiben. Keine Gewähr.
