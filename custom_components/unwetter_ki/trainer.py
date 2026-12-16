@@ -32,8 +32,20 @@ def melde_kritischen_tag():
         _atomic_json_write(EVENTS_DATEI, events)
     return len(events)
 
+START_DATEI = "/config/.storage/unwetter_ki_pipeline_start.json"
+SPERRE_SEK = 1800  # kein zweiter Start innerhalb von 30 min (03:00-Plan + Button/Telegram/alte Automation)
+
 def run_pipeline_in_background():
     """Startet die Pipeline komplett losgelöst im Hintergrund (blockiert HA nicht)."""
+    import time
+    try:
+        letzter = json.load(open(START_DATEI)).get("ts", 0)
+    except Exception:
+        letzter = 0
+    if time.time() - letzter < SPERRE_SEK:
+        _LOGGER.warning("KI-Training läuft bereits (Start vor < 30 min), zweiter Start übersprungen.")
+        return
+    _atomic_json_write(START_DATEI, {"ts": time.time()})
     try:
         # Popen startet den Wrapper asynchron. HA blockiert nicht!
         subprocess.Popen([VENV, f"{BASE}/pipeline_wrapper.py"], start_new_session=True)

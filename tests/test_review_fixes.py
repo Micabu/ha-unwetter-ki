@@ -28,6 +28,7 @@ def _stub_homeassistant():
     mods["homeassistant.helpers.update_coordinator"].DataUpdateCoordinator = object
     mods["homeassistant.helpers.update_coordinator"].UpdateFailed = Exception
     mods["homeassistant.helpers.event"].async_track_time_interval = lambda *a, **k: None
+    mods["homeassistant.helpers.event"].async_track_time_change = lambda *a, **k: None
     sys.modules.update(mods)
 
 
@@ -104,7 +105,31 @@ def radar_hdf5(punkte_mm, alter_min=10):
     return buf.getvalue()
 
 
-def make_get(om="ok", bs="ok", cape=0.0, regen=0.0, boden=0.30, radar=None):
+def modelle(icon_jetzt=0.0):
+    """Modellabruf (past_days=2): ICON-D2 nur in der aktuellen Stunde nass, sonst trocken."""
+    t = _stunden(); jetzt = pd.Timestamp.now().floor("h")
+    return {"hourly": {"time": [x.strftime("%Y-%m-%dT%H:%M") for x in t],
+                       "precipitation_icon_d2": [icon_jetzt if x == jetzt else 0.0 for x in t],
+                       "precipitation_ecmwf_ifs025": [0.0] * len(t), "precipitation_gfs_seamless": [0.0] * len(t)}}
+
+
+def ensemble(nass=0):
+    t = [pd.Timestamp.now().floor("h").normalize() + pd.Timedelta(hours=i) for i in range(48)]
+    h = {"time": [x.strftime("%Y-%m-%dT%H:%M") for x in t], "precipitation": [0.0] * 48}
+    for m in range(1, 20):
+        h[f"precipitation_member{m:02d}"] = [2.0 if m <= nass else 0.0] * 48
+    return {"hourly": h}
+
+
+def station():
+    return {"weather": {"source_id": 7, "timestamp": "2026-12-16T15:00:00+00:00", "temperature": 4.2, "dew_point": 2.0,
+                        "relative_humidity": 86, "pressure_msl": 1024.1, "wind_speed_10": 7.0, "wind_direction_10": 90,
+                        "wind_gust_speed_10": 14.0, "precipitation_10": 0.0, "precipitation_60": 0.1, "sunshine_60": 0,
+                        "cloud_cover": 100, "visibility": 12000, "condition": "dry"},
+            "sources": [{"id": 7, "station_name": "Weihenstephan", "dwd_station_id": "05404", "lat": 48.40, "lon": 11.69, "distance": 300}]}
+
+
+def make_get(om="ok", bs="ok", cape=0.0, regen=0.0, boden=0.30, radar=None, icon_jetzt=None, eps_nass=None, st=False):
     """om/bs: 'ok' | 'down' (Exception) | 'http500' | 'html' (kein JSON)."""
     def fehler(art):
         if art == "down":
@@ -115,11 +140,15 @@ def make_get(om="ok", bs="ok", cape=0.0, regen=0.0, boden=0.30, radar=None):
         if "open-meteo" in url:
             if om != "ok":
                 return fehler(om)
+            if "ensemble" in url:
+                return Resp(ensemble(eps_nass) if eps_nass is not None else {"hourly": {}})
             if params and "models" in params:
-                return Resp({"hourly": {}})
+                return Resp(modelle(icon_jetzt) if icon_jetzt is not None else {"hourly": {}})
             return Resp(open_meteo(cape, regen, boden))
         if "brightsky" in url and "/weather" in url:
             return fehler(bs) if bs != "ok" else Resp(brightsky())
+        if "brightsky" in url and "current_weather" in url:
+            return Resp(station() if st else {})
         if "brightsky" in url:
             return Resp({"alerts": []})
         if "opendata.dwd" in url:
@@ -271,3 +300,42 @@ class TestK5Datenablage(Basis):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestV250(Basis):
+    def test_modellwerte_zeitlich_richtig(self):
+        # vorher lag der Modellabruf 2 Tage daneben -> Regen JETZT wurde nicht erkannt
+        d = self.lauf(icon_jetzt=6.0)
+        self.assertIn("ICON:6.0mm", d["modell_check"])
+
+    def test_ensemble_ueber_ensemble_api(self):
+        d = self.lauf(eps_nass=10)
+        self.assertEqual(d["gefahren_index"]["ensemble_regen_prozent"], 50)
+
+    def test_meldung_nur_einmal_pro_lauf(self):
+        # Frost-Hinweis (Text-Korrektur-Pfad) darf nicht GRÜN+GELB doppelt ins Archiv schreiben
+        s = self.settings()
+        with mock.patch("requests.get", side_effect=make_get()):
+            with mock.patch.object(uk, "update_meldungen", wraps=uk.update_meldungen) as um:
+                uk._berechne_ki_daten(CFG_ENTRY, s)
+        self.assertEqual(um.call_count, 1)
+
+    def test_station_weihenstephan(self):
+        d = self.lauf(st=True)
+        self.assertEqual(d["station"]["temp"], 4.2)
+        self.assertEqual(d["station"]["richtung"], "O")
+        self.assertTrue(d["station_status"]["weihstephan"])
+        self.assertFalse(self.lauf()["station_status"]["weihstephan"])
+
+    def test_alle_messkanaele_je_punkt(self):
+        d = self.lauf()
+        v = d["trichter_vergleich"]["Sünzhausen"]
+        for k in ("lat", "lon", "temp_c", "luftfeuchte_pct", "druck_hpa", "wind_kmh", "cape", "boden_tief_pct", "modelle_3h_mm"):
+            self.assertIn(k, v)
+        self.assertEqual(len(d["koordinaten"]), 9)
+
+    def test_pipeline_sperre(self):
+        from unwetter_ki import trainer
+        with mock.patch("subprocess.Popen") as po:
+            trainer.run_pipeline_in_background(); trainer.run_pipeline_in_background()
+        self.assertEqual(po.call_count, 1)
