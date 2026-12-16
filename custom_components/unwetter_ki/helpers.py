@@ -1,10 +1,29 @@
-import logging, base64, json, os, time, tempfile
+import logging, base64, json, os, time, tempfile, shutil, threading
 from datetime import datetime, timedelta
 import requests
-from .const import CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY
+from .const import DATEN_DIR, DATEN_DATEIEN, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY
 
 _LOGGER = logging.getLogger(__name__)
 TG_BASE = "https://" + "api.tele" + "gram.org/bot"
+KOMP_DIR = os.path.dirname(os.path.abspath(__file__))
+EVENTS_LOCK = threading.Lock()
+
+def daten_pfad(fn):
+    """FIX K5: Datei aus DATEN_DIR; fehlt sie dort, die mitgelieferte Vorlage im Komponentenordner (nur lesen)."""
+    p = os.path.join(DATEN_DIR, fn)
+    return p if os.path.exists(p) else os.path.join(KOMP_DIR, fn)
+
+def migriere_daten():
+    """FIX K5: Einmalig vorhandene Dateien aus dem Komponentenordner nach DATEN_DIR kopieren. Überschreibt nie."""
+    os.makedirs(DATEN_DIR, exist_ok=True)
+    for fn in DATEN_DATEIEN:
+        src, dst = os.path.join(KOMP_DIR, fn), os.path.join(DATEN_DIR, fn)
+        if os.path.exists(src) and not os.path.exists(dst):
+            try:
+                shutil.copy2(src, dst)
+                _LOGGER.warning("Unwetter-KI: %s nach %s übernommen", fn, DATEN_DIR)
+            except Exception as err:
+                _LOGGER.error("Migration %s fehlgeschlagen: %s", fn, err)
 
 def _atomic_json_write(filepath, data):
     try:
@@ -15,10 +34,10 @@ def _atomic_json_write(filepath, data):
     except Exception as err:
         _LOGGER.error(f"Fehler beim Schreiben von {filepath}: {err}")
 
-def sende_telegram(cfg, text, reply_markup=None):
+def sende_telegram(cfg, text, reply_markup=None, leise=False):
     tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
     if tok and cid:
-        payload = {"chat_id": cid, "text": text, "parse_mode": "HTML"}
+        payload = {"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_notification": bool(leise)}
         if reply_markup: payload["reply_markup"] = reply_markup
         try:
             requests.post(f"{TG_BASE}{tok}/sendMessage", json=payload, timeout=10).raise_for_status()
@@ -51,6 +70,18 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
     try: st = json.load(open(st_f))
     except Exception: st = {"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""}
     now = time.time()
+    if typ == "TEST":
+        # FIX K2: Test-Alarm ändert den Alarm-Zustand nicht -> keine Entwarnung 10 min später,
+        # die den Zustand zurücksetzt und den nächsten Test-Alarm freigibt
+        st = {"active": False}
+    # ORANGE = Vorwarnung (Waldbrand/Hitze): EINE leise Nachricht beim Eintritt, keine Serie, kein Wecker
+    if ampel == "ORANGE" and not st.get("orange"):
+        sende_telegram(cfg, f"🟠 <b>VORWARNUNG ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n<i>Kein Unwetteralarm, nur zur Information.</i>", leise=True)
+        st["orange"] = True
+        _atomic_json_write(st_f, st)
+    elif ampel != "ORANGE" and st.get("orange"):
+        st["orange"] = False
+        _atomic_json_write(st_f, st)
     if ampel == "ROT":
         eskalation = (typ == "FLUT" and st.get("typ") != "FLUT") or (r3h >= st.get("r3h", 0) + 5.0)
         if not st.get("active") or (now - st.get("last_ts", 0) > 3600) or eskalation:
@@ -68,8 +99,9 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
                 elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")
                 time.sleep(10)
                 sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!")
-                st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ})
-                _atomic_json_write(st_f, st)
+                if typ != "TEST":
+                    st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ})
+                    _atomic_json_write(st_f, st)
     elif st.get("active"):
         sende_telegram(cfg, f"✅ <b>ENTWARNUNG:</b> Akute Unwettergefahr ist vorüber.")
         st.update({"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""})
@@ -104,7 +136,7 @@ def get_tg_invite(cfg):
 def poll_telegram_feedback(cfg):
     tok = cfg.get(CONF_TG_TOKEN)
     if not tok: return
-    off_f, ev_f = "/config/.storage/unwetter_ki_tg_offset.json", "/config/custom_components/unwetter_ki/gelernte_ereignisse.json"
+    off_f, ev_f = "/config/.storage/unwetter_ki_tg_offset.json", os.path.join(DATEN_DIR, "gelernte_ereignisse.json")
     try: offset = json.load(open(off_f)).get("offset", 0)
     except Exception: offset = 0
     try:
@@ -119,13 +151,14 @@ def poll_telegram_feedback(cfg):
             ts_str = data.rsplit("_", 1)[-1]
             status_lbl = ("🧪 Test: Treffer quittiert" if is_hit else "🧪 Test: Fehlalarm quittiert") if is_test else ("✅ Gespeichert: Echter Treffer (KI lernt)" if is_hit else "❌ Gespeichert: Fehlalarm (Negativ-Label)")
             if not is_test:
-                try: evs = json.load(open(ev_f, encoding="utf-8"))
-                except Exception: evs = []
-                dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M")
-                s_new, e_new = (dt - timedelta(hours=6)).strftime("%Y-%m-%d %H:%M"), (dt + timedelta(hours=6)).strftime("%Y-%m-%d %H:%M")
-                evs = [e for e in evs if not (e[0] <= ts_str <= e[1])]
-                if is_hit: evs.append([s_new, e_new])
-                _atomic_json_write(ev_f, evs)
+                with EVENTS_LOCK:
+                    try: evs = json.load(open(daten_pfad("gelernte_ereignisse.json"), encoding="utf-8"))
+                    except Exception: evs = []
+                    dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M")
+                    s_new, e_new = (dt - timedelta(hours=6)).strftime("%Y-%m-%d %H:%M"), (dt + timedelta(hours=6)).strftime("%Y-%m-%d %H:%M")
+                    evs = [e for e in evs if not (e[0] <= ts_str <= e[1])]
+                    if is_hit: evs.append([s_new, e_new])
+                    _atomic_json_write(ev_f, evs)
                 from . import trainer
                 trainer.run_pipeline_in_background()
             requests.post(f"{TG_BASE}{tok}/answerCallbackQuery", json={"callback_query_id": cb_id, "text": status_lbl}, timeout=5)

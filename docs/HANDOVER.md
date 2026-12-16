@@ -1,4 +1,4 @@
-# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v2.3.0 -> v2.3.0)
+# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v2.5.0)
 
 ## 1. Strikte Arbeitsregeln (Unbedingt einhalten!)
 * **Code-Limit:** Terminal-Blöcke maximal 15–30 Zeilen lang (längere Blöcke schneidet der Browser ab).
@@ -79,3 +79,14 @@
 * **Erledigt in v2.4.0:** Animierte Flusspegel-Kacheln (Moosach, Glonn, Amper, Isar inkl. Min/Max-Meldestufen) & Nachbarlandkreis-Warnungen in `index.html`; Multi-Hazard-KI mit 3 getrennten Spezial-Modellen (`Flut AUC 0.82`, `Sturm AUC 0.83`, `Hagel AUC 0.86` inkl. `hagel_ereignisse.json` & `sturm_ereignisse.json`); saisonaler Spätfrost-Check (Apr–Okt); Async-Safe `sensor.py`; ausführliche wissenschaftliche Dokumentation (inkl. ausgeschriebener Abkürzungen) auf Webseite & in beiden GitHub-READMEs.
 * **Schritt 1 (v2.5.0 – Interaktiver 2-stufiges 360°-Radar (5-km-Nahring & 14-km-Fernring) in `index.html`):** Visuelle Einzugsgebiets-Karte für Sünzhausen (Mitte) sowie die vorgelagerten Zulauf-Sektoren *West (Viehhausen)* und *Süd (Gremertshausen)* mit Live-Niederschlagsintensität (`mm/h`), Regenrisiko und Zugbahn-Anzeige (Hinweis: Flusspegel bleiben rein informativ, kein Oberlauf-Flut-Booster).
 * **Schritt 2 (v2.5.0 – Intelligentes Telegram-Feedback `✅ Treffer`):** Automatische Zuordnung bestätigter Warnungen anhand von `alarm_typ` (`FLUT`, `STURM`, `HAGEL`) in die jeweilige Spezial-Ereignisliste (`gelernte_ereignisse.json`, `sturm_ereignisse.json` oder `hagel_ereignisse.json`) samt anschließendem Neutraining.
+
+## v2.5.0 (16.12.2026) – Gesamtprüfung
+* Modell- und Ensemble-Abruf zeitlich korrekt ausgerichtet (vorher 2 Tage versetzt: Modellabgleich, 7-Tage-Prognose, MOS-Log und ML-Merkmale nutzten falsche Stunden).
+* Ensemble (ICON-D2-EPS) über die Ensemble-API (vorher immer 0 %), nur Heimatpunkt.
+* Spalten nur noch exakt (Regenwahrscheinlichkeit füllte sonst Regenlücken).
+* Meldungsarchiv nur einmal pro Lauf (kein GRÜN/GELB-Flattern mehr).
+* Echte DWD-Station Weihenstephan über Bright Sky (`status.station`), alle Messkanäle je Punkt + Koordinaten in `trichter_vergleich`/`koordinaten`.
+* Nachttraining 03:00 jetzt wirklich eingeplant, Doppelstart-Sperre 30 min.
+* Stufe ORANGE (Michael 16.12.): Waldbrand Stufe 4–5, Hitze ≥ 35 °C (vorher ROT ab 34 °C), UV ≥ 8 nur Kachel. Eine leise Telegram-Nachricht beim Eintritt, keine Serie/kein Wecker. Waldbrand/Hitze nie ROT. Spätfrost ≤ −2 °C jetzt GELB (vorher wirkungslos).
+* Nachttraining 03:00 nur bei Schalter „KI-Auto-Lernmodus“ an. Alte YAML-Automation „Nächtliches Auto-Training“ (falsche Entity) löschen.
+* Open-Meteo: zweiter Versuch nach 3 s bei 503/Timeout. MIT-Lizenz in beiden Repos.

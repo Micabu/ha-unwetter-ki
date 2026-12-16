@@ -11,6 +11,8 @@ REGLER = [
     ("regen_alarm", "Dauerregen-Summe 3h (Rot)", 10, 60, 1, "mm", "mdi:waves-arrow-up"),
     ("sturm_hinweis", "Sturm-Hinweis Böen (Gelb)", 40, 80, 5, "km/h", "mdi:weather-windy"),
     ("sturm_alarm", "Sturm-Alarm Böen (Rot)", 65, 130, 5, "km/h", "mdi:windsock"),
+    ("dauerregen_hinweis", "Dauerregen 24h bei vollem Boden (Gelb)", 15, 80, 5, "mm", "mdi:weather-rainy"),
+    ("dauerregen_alarm", "Dauerregen 24h bei vollem Boden (Rot)", 25, 120, 5, "mm", "mdi:home-flood"),
     ("spritz_wind", "Spritz-Ampel Wind-Limit (Acker)", 8, 25, 1, "km/h", "mdi:spray"),
     ("empfindlichkeit", "KI-Empfindlichkeit", 10, 100, 5, "%", "mdi:brain"),
     # NEU: Die Modell-Gewichte

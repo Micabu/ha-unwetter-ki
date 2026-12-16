@@ -8,14 +8,24 @@ import numpy as np
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_track_time_interval, async_track_time_change
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
 from . import ki_modell
 from .database import log_live_observation
-from .helpers import sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback
+from .helpers import daten_pfad, migriere_daten, sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "number", "select", "button", "switch"]
+
+# Bodenfeuchte-Skala (Rückwärtstest 15.12.2026): 0.15 m³/m³ = 0 % (trocken), 0.45 = 100 % (gesättigt).
+# Vorher sm/0.42 -> an 71 % aller Tage ">= 80 % voll", Guardrail praktisch dauerhaft aktiv. Jetzt 31 %.
+BODEN_TROCKEN_M3, BODEN_NASS_M3 = 0.15, 0.45
+
+def _boden_pct(sm):
+    return min(100, max(0, round((float(sm) - BODEN_TROCKEN_M3) / (BODEN_NASS_M3 - BODEN_TROCKEN_M3) * 100)))
+
+def _boden_m3(pct):
+    return BODEN_TROCKEN_M3 + float(pct) / 100 * (BODEN_NASS_M3 - BODEN_TROCKEN_M3)
 
 def _wind_dir(deg):
     dirs = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
@@ -31,8 +41,10 @@ def _read_settings_file():
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
-    settings = {"boden_schwelle": 80.0, "boden_trocken": 22.0, "regen_hinweis": 10.0, "regen_1h_alarm": 20.0, "regen_alarm": 28.0, "sturm_hinweis": 60.0, "sturm_alarm": 85.0, "spritz_wind": 15.0, "empfindlichkeit": 50.0, "strategie": "KI-Gewichtet", "auto_ki": "Aktiv (Guardrails)", "design": "Dunkel"}
+    settings = {"boden_schwelle": 80.0, "boden_trocken": 22.0, "regen_hinweis": 10.0, "regen_1h_alarm": 20.0, "regen_alarm": 28.0, "sturm_hinweis": 60.0, "sturm_alarm": 85.0, "spritz_wind": 15.0, "dauerregen_hinweis": 30.0, "dauerregen_alarm": 45.0, "empfindlichkeit": 50.0, "strategie": "KI-Gewichtet", "auto_ki": "Aktiv (Guardrails)", "design": "Dunkel"}
     settings.update(await hass.async_add_executor_job(_read_settings_file))
+    # FIX K5: Ereignisse/Modelle einmalig nach /config/unwetter_ki_daten übernehmen (überschreibt nichts)
+    await hass.async_add_executor_job(migriere_daten)
     async def async_update_data():
         try:
             return await hass.async_add_executor_job(_berechne_ki_daten, entry.data, settings)
@@ -46,64 +58,126 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def _poll_tg(_now):
         await hass.async_add_executor_job(poll_telegram_feedback, entry.data)
     entry.async_on_unload(async_track_time_interval(hass, _poll_tg, timedelta(seconds=30)))
+    # Nächtliches Neutraining 03:00 (stand in Doku/README, war aber nirgends eingeplant)
+    async def _nachttraining(_now):
+        if not settings.get("auto_lernen", False):
+            return  # Schalter "KI-Auto-Lernmodus" aus
+        from . import trainer
+        await hass.async_add_executor_job(trainer.run_pipeline_in_background)
+    entry.async_on_unload(async_track_time_change(hass, _nachttraining, hour=3, minute=0, second=0))
     return True
 
-def _get_radar_rain_rate(lat, lon):
-    import h5py
-    import re
-    from pyproj import Proj
-    url = "https://opendata.dwd.de/weather/radar/radolan/rw/"
+def _get_json(url, params=None, timeout=15, versuche=2):
+    """FIX K3: Ein API-Fehler (Timeout, HTTP-Fehler, kaputtes JSON) liefert {} statt den ganzen Lauf abzubrechen.
+    Kurze Störungen (503/Timeout, im HA-Log 16.12. gesehen) bekommen nach 3 s einen zweiten Versuch."""
+    for n in range(versuche):
+        try:
+            r = requests.get(url, params=params, timeout=timeout)
+            if r.status_code >= 500 and n + 1 < versuche:
+                time.sleep(3); continue
+            r.raise_for_status()
+            data = r.json()
+            return data if isinstance(data, dict) else {}
+        except (requests.Timeout, requests.ConnectionError) as e:
+            if n + 1 < versuche:
+                time.sleep(3); continue
+            _LOGGER.warning("API-Ausfall %s: %s", url.split("/")[2] if "//" in url else url, e)
+        except Exception as e:
+            _LOGGER.warning("API-Ausfall %s: %s", url.split("/")[2] if "//" in url else url, e)
+            break
+    return {}
+
+def _lade_json(pfad, default):
+    """FIX K3: Kaputte/fehlende Status-Dateien dürfen den Lauf nicht abbrechen."""
     try:
+        with open(pfad, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+def _ausrichten(hh, key, t, ersatz):
+    """Serie aus einer zweiten API-Antwort über die Uhrzeit auf die Hauptzeitachse t legen.
+    Vorher per Position -> Modellwerte lagen 2 Tage daneben (Hauptabruf mit past_days=2, Modellabruf ohne).
+    Lücken (z. B. ICON-D2 nur 48 h) werden mit der Hauptserie 'ersatz' gefüllt statt fortgeschrieben."""
+    try:
+        if not hh.get("time") or key not in hh:
+            return ersatz
+        s = pd.Series(pd.to_numeric(pd.Series(hh[key]), errors="coerce").values, index=pd.to_datetime(hh["time"]))
+        s = s[~s.index.duplicated()]
+        return pd.Series(s.reindex(t).values).fillna(ersatz).fillna(0)
+    except Exception:
+        return ersatz
+
+STATION_LL = (48.4024, 11.6945)  # DWD-Station Weihenstephan (Freising)
+
+def _get_station():
+    """Echte DWD-Messwerte der nächstgelegenen Station (Weihenstephan) über Bright Sky (kostenlos)."""
+    j = _get_json("https://api." + "brightsky." + "dev/current_weather", params={"lat": STATION_LL[0], "lon": STATION_LL[1], "max_dist": 20000}, timeout=10)
+    w = j.get("weather") or {}
+    if not w:
+        return {}
+    src = next((x for x in (j.get("sources") or []) if x.get("id") == w.get("source_id")), (j.get("sources") or [{}])[0])
+    def f(k, n=1, teiler=1.0):
+        v = w.get(k)
+        return round(float(v) / teiler, n) if isinstance(v, (int, float)) else None
+    richt = w.get("wind_direction_10")
+    return {"name": src.get("station_name") or "Weihenstephan", "dwd_id": src.get("dwd_station_id"), "lat": src.get("lat"), "lon": src.get("lon"),
+            "hoehe_m": src.get("height"), "abstand_km": round((src.get("distance") or 0) / 1000, 1), "zeit": w.get("timestamp"),
+            "temp": f("temperature"), "taupunkt": f("dew_point"), "feuchte": f("relative_humidity", 0), "druck": f("pressure_msl"),
+            "wind": f("wind_speed_10"), "richtung": _wind_dir(float(richt)) if isinstance(richt, (int, float)) else None, "boeen": f("wind_gust_speed_10"),
+            "regen_10min": f("precipitation_10"), "regen_60min": f("precipitation_60"), "sonne_60min": f("sunshine_60", 0),
+            "wolken": f("cloud_cover", 0), "sicht_km": f("visibility", 1, 1000.0), "wetter": w.get("condition")}
+
+RADAR_MAX_ALTER_MIN = 120  # älteres Radarbild gilt als Ausfall
+
+def _get_radar_punkte(punkte):
+    """DWD-RADOLAN RW (Stundensumme mm) EINMAL laden und für mehrere Punkte auswerten.
+    punkte: {name: (lat, lon)} -> ({name: mm/h}, ok). Rückwärtstest: lokale Zellen (01.09.2024,
+    13,5 mm/h) sehen nur das Radar, deshalb jetzt für alle Nah-Punkte statt nur Sünzhausen."""
+    url = "https://opendata.dwd.de/weather/radar/radolan/rw/"
+    werte = {n: 0.0 for n in punkte}
+    try:
+        import h5py
+        from pyproj import Proj
         r = requests.get(url, timeout=15)
         r.raise_for_status()
-        dateien = re.findall(r'href="([^"]+\.hdf5)"', r.text)
+        dateien = sorted(re.findall(r'href="([^"]+\.hdf5)"', r.text), reverse=True)
         if not dateien:
-            return 0.0, False
-        dateien.sort(reverse=True)
-        neueste = dateien[0]
-        
-        fr = requests.get(url + neueste, timeout=45)
+            return werte, False
+        fr = requests.get(url + dateien[0], timeout=45)
         fr.raise_for_status()
-        
         with h5py.File(io.BytesIO(fr.content), 'r') as hdf:
             data = hdf['dataset1/data1/data'][()]
-            what = hdf['dataset1/data1/what'].attrs
-            where = hdf['where'].attrs
-            
-            gain = what.get('gain', 0.1)
-            offset = what.get('offset', 0.0)
-            nodata = int(what.get('nodata', 65535))
-            undetect = int(what.get('undetect', 0))
-            
-            projdef = where.get('projdef').decode('utf-8')
-            xscale = where.get('xscale', 1000.0)
-            yscale = where.get('yscale', 1000.0)
-            
-            ul_lon = where.get('UL_lon', 1.0)
-            ul_lat = where.get('UL_lat', 56.0)
-            
-            proj = Proj(projdef)
-            ul_x, ul_y = proj(ul_lon, ul_lat)
-            x, y = proj(lon, lat)
-            
-            col = int((x - ul_x) / xscale)
-            row = int((ul_y - y) / yscale)
-            
+            what, where = hdf['dataset1/data1/what'].attrs, hdf['where'].attrs
+            # Aktualität prüfen (ODIM: /what date+time), falls vorhanden
+            try:
+                w0 = hdf['what'].attrs
+                _s = lambda v: v.decode() if isinstance(v, bytes) else str(v)
+                ts = datetime.strptime(_s(w0['date']) + _s(w0['time'])[:4], "%Y%m%d%H%M")
+                if (datetime.utcnow() - ts).total_seconds() > RADAR_MAX_ALTER_MIN * 60:
+                    _LOGGER.warning("Radarbild veraltet (%s UTC)", ts)
+                    return werte, False
+            except Exception:
+                pass
+            gain, offset = what.get('gain', 0.1), what.get('offset', 0.0)
+            nodata, undetect = int(what.get('nodata', 65535)), int(what.get('undetect', 0))
+            pd_ = where.get('projdef')
+            proj = Proj(pd_.decode('utf-8') if isinstance(pd_, bytes) else pd_)
+            xscale, yscale = where.get('xscale', 1000.0), where.get('yscale', 1000.0)
+            ul_x, ul_y = proj(where.get('UL_lon', 1.0), where.get('UL_lat', 56.0))
             ysize, xsize = data.shape
-            
-            if 0 <= row < ysize and 0 <= col < xsize:
-                patch_raw = data[max(0, row-1):row+2, max(0, col-1):col+2]
-                valid_mask = (patch_raw != nodata) & (patch_raw != undetect) & (patch_raw > 0)
-                
-                if valid_mask.any():
-                    max_raw = np.max(patch_raw[valid_mask])
-                    mm = max_raw * gain + offset
-                    return float(mm), True
-                return 0.0, True
-            return 0.0, True
+            for name, (lat, lon) in punkte.items():
+                x, y = proj(lon, lat)
+                col, row = int((x - ul_x) / xscale), int((ul_y - y) / yscale)
+                if 0 <= row < ysize and 0 <= col < xsize:
+                    patch = data[max(0, row-1):row+2, max(0, col-1):col+2]
+                    ok = (patch != nodata) & (patch != undetect) & (patch > 0)
+                    if ok.any():
+                        werte[name] = round(float(np.max(patch[ok]) * gain + offset), 1)
+        return werte, True
     except Exception as e:
         _LOGGER.error(f"Radar Fehler: {e}")
-        return 0.0, False
+        return werte, False
 
 def _get_hydro_und_umkreis(lat, lon):
     cf = "/config/.storage/unwetter_ki_hydro_cache.json"
@@ -133,8 +207,10 @@ def _get_hydro_und_umkreis(lat, lon):
     _atomic_json_write(cf, {"ts": time.time(), "pegel": pegel, "umkreis": umkreis})
     return pegel, umkreis
 
-def _berechne_ki_daten(cfg_entry, settings):
-    settings = dict(settings)
+def _berechne_ki_daten(cfg_entry, settings_ref):
+    # FIX K2: settings_ref = Original-Dict aus hass.data (Basiswerte). Die Kopie "settings"
+    # bekommt die KI-Justage und wird NIE gespeichert, sonst wandern die Schwellen bei jedem Neustart.
+    settings = dict(settings_ref)
     lat, lon = cfg_entry[CONF_LAT], cfg_entry[CONF_LON]
     
     # --- KI-JUSTAGE LADEN (Mit individuellen Sperren) ---
@@ -170,32 +246,45 @@ def _berechne_ki_daten(cfg_entry, settings):
     max_risiko, max_r3h, max_saett, max_trend, max_dauer, max_boeen, max_cape, max_eps_prob = 0.0, 0.0, 0, 0, 0, 0.0, 0.0, 0
     agrar = {"temp": 0.0, "temp_min": 0.0, "uv": 0.0, "wind_kmh": 0.0, "wind_dir": "W", "verdunstung": 0.0, "taupunkt": 0.0, "frost": False, "spritzwetter": "Gut"}
 
+    # FIX K3: Variablen, die sonst nur im Sünzhausen-Durchlauf entstehen, vorbelegen (Punkt darf ausfallen)
+    mos_data = {"bias": {}, "treffer_quote": {}}
+    # FIX K4: live_data/radar_ok/Heimwerte vor der Schleife anlegen (Brightsky liefert kein "current")
+    live_data = {}
+    # Radar einmal für alle Nah-Punkte (Fernring nur Modelle)
+    radar_mm, radar_ok = _get_radar_punkte({n: ll for n, ll in punkte.items() if not n.startswith("Fern")})
+    home_press_now, home_press_3h, home_wind_now = 1013.0, 1013.0, 0.0
+    jetzt = pd.Timestamp.now().floor("h")
     for name, (plat, plon) in punkte.items():
-        try:
-            res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl,sunshine_duration", "timezone": "Europe/Berlin", "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"}, timeout=20).json()
-            if "hourly" not in res: raise KeyError("hourly")
-        except Exception:
-            bs = requests.get(f"https://api." + "brightsky." + f"dev/weather?lat={plat}&lon={plon}&date={(datetime.now()-timedelta(days=2)).strftime('%Y-%m-%d')}&last_date={(datetime.now()+timedelta(days=5)).strftime('%Y-%m-%d')}", timeout=20).json().get("weather", [])
+        # FIX K3: Open-Meteo -> Brightsky-Fallback -> Punkt überspringen; kein Abbruch des ganzen Laufs
+        res = _get_json(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl,sunshine_duration", "timezone": "Europe/Berlin", "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"}, timeout=20)
+        if not res.get("hourly", {}).get("time"):
+            bs = _get_json("https://api." + "brightsky." + f"dev/weather?lat={plat}&lon={plon}&date={(datetime.now()-timedelta(days=2)).strftime('%Y-%m-%d')}&last_date={(datetime.now()+timedelta(days=5)).strftime('%Y-%m-%d')}", timeout=20).get("weather") or []
+            if not bs:
+                _LOGGER.warning("Punkt %s übersprungen: Open-Meteo und Brightsky nicht erreichbar", name)
+                continue
             res = {"hourly": {"time": [x["timestamp"][:16] for x in bs], "temperature_2m": [x.get("temperature") for x in bs], "dew_point_2m": [x.get("dew_point") for x in bs], "precipitation": [x.get("precipitation") for x in bs], "wind_speed_10m": [x.get("wind_speed") for x in bs], "wind_direction_10m": [x.get("wind_direction") for x in bs], "wind_gusts_10m": [x.get("wind_gust") for x in bs], "relative_humidity_2m": [x.get("relative_humidity") for x in bs], "pressure_msl": [x.get("pressure_msl") for x in bs], "sunshine_duration": [(x.get("sunshine") or 0)*60 for x in bs]}}
         h = res["hourly"]
         
         # --- LIVE DATEN & RADAR ABRUFEN ---
-        if name == cfg_entry[CONF_ORT] and "current" in res:
-            live_data = res["current"]
-            radar_rain, radar_ok = _get_radar_rain_rate(plat, plon)
+        if name == cfg_entry[CONF_ORT]:
+            live_data = dict(res.get("current") or {})
+            radar_rain = radar_mm.get(name, 0.0)
             if radar_rain > 0.1:
                 live_data["precipitation"] = radar_rain
                 
         t = pd.to_datetime(h["time"])
-        col = lambda k: pd.DataFrame({key: pd.to_numeric(pd.Series(v), errors="coerce") for key, v in h.items() if key == k or key.startswith(k + "_")}).bfill(axis=1).iloc[:, 0].ffill().bfill().fillna(0) if any(key == k or key.startswith(k + "_") for key in h) else pd.Series([0]*len(t))
+        # Nur exakter Name: vorher füllte "precipitation_probability" (%) Lücken in "precipitation" (mm)
+        col = lambda k: pd.to_numeric(pd.Series(h[k]), errors="coerce").ffill().bfill().fillna(0) if k in h else pd.Series([0.0]*len(t))
         p, b1, b2, temp, dew = col("precipitation"), col("soil_moisture_0_to_7cm"), col("soil_moisture_7_to_28cm"), col("temperature_2m"), col("dew_point_2m")
         w_spd, w_dir, w_gst, cape, uv, et0 = col("wind_speed_10m"), col("wind_direction_10m"), col("wind_gusts_10m"), col("cape"), col("uv_index"), col("et0_fao_evapotranspiration")
 
-        m_res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 7, "models": "icon_d2,ecmwf_ifs025,gfs_seamless", "hourly": "precipitation", "timezone": "Europe/Berlin"}, timeout=15).json().get("hourly", {})
-        eps_res = requests.get(url_met, params={"latitude": plat, "longitude": plon, "forecast_days": 7, "models": "icon_d2_eps", "hourly": "precipitation", "timezone": "Europe/Berlin"}, timeout=15).json().get("hourly", {})
-        p_icon = pd.to_numeric(pd.Series(m_res.get("precipitation_icon_d2", p)), errors="coerce").ffill().bfill().fillna(0)
-        p_ecmwf = pd.to_numeric(pd.Series(m_res.get("precipitation_ecmwf_ifs025", p)), errors="coerce").ffill().bfill().fillna(0)
-        p_gfs = pd.to_numeric(pd.Series(m_res.get("precipitation_gfs_seamless", p)), errors="coerce").ffill().bfill().fillna(0)
+        # FIX K3: Modell-/Ensemble-Abruf darf fehlen -> Fallback auf Hauptserie p bzw. eps_prob = 0
+        m_res = _get_json(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "models": "icon_d2,ecmwf_ifs025,gfs_seamless", "hourly": "precipitation", "timezone": "Europe/Berlin"}).get("hourly", {})
+        # Ensemble (ICON-D2-EPS, 20 Läufe) gibt es nur über die Ensemble-API; nur für den Heimatpunkt (spart Abrufe)
+        eps_res = _get_json("https://" + "ensemble-api." + "open-meteo.com/v1/ensemble", params={"latitude": plat, "longitude": plon, "forecast_days": 2, "models": "icon_d2", "hourly": "precipitation", "timezone": "Europe/Berlin"}).get("hourly", {}) if name == cfg_entry[CONF_ORT] else {}
+        p_icon = _ausrichten(m_res, "precipitation_icon_d2", t, p)
+        p_ecmwf = _ausrichten(m_res, "precipitation_ecmwf_ifs025", t, p)
+        p_gfs = _ausrichten(m_res, "precipitation_gfs_seamless", t, p)
         jetzt = pd.Timestamp.now().floor("h")
         idx_now = list(t == jetzt).index(True) if (t == jetzt).any() else 48
         dauer = 0
@@ -203,24 +292,31 @@ def _berechne_ki_daten(cfg_entry, settings):
             if p.iloc[i] >= 0.2: dauer += 1
             else: break
 
-        saett = min(100, max(0, round((float(b1.iloc[idx_now]) / 0.42) * 100)))
-        trend = saett - min(100, max(0, round((float(b1.iloc[max(0, idx_now-3)]) / 0.42) * 100)))
+        saett = _boden_pct(b1.iloc[idx_now])
+        trend = saett - _boden_pct(b1.iloc[max(0, idx_now-3)])
         m_werte = {"icon_d2": round(float(p_icon.iloc[idx_now:idx_now+3].sum()), 1), "ecmwf_ifs025": round(float(p_ecmwf.iloc[idx_now:idx_now+3].sum()), 1), "gfs_seamless": round(float(p_gfs.iloc[idx_now:idx_now+3].sum()), 1)}
-        eps_m = [k for k in eps_res.keys() if k.startswith("precipitation_member")]
+        eps_m = [k for k in eps_res.keys() if k == "precipitation" or k.startswith("precipitation_member")]
         eps_prob = 0
         if eps_m and idx_now < len(t):
             r_3h_eps = []
+            leer = pd.Series([float("nan")] * len(t))
             for m in eps_m:
-                p_m = pd.to_numeric(pd.Series(eps_res[m]), errors="coerce").fillna(0)
-                r_3h_eps.append(float(p_m.iloc[idx_now:idx_now+3].sum()))
-            eps_prob = round((sum(1 for x in r_3h_eps if x >= 0.5) / len(eps_m)) * 100)
+                p_m = _ausrichten(eps_res, m, t, leer)
+                if p_m.iloc[idx_now:idx_now+3].isna().all(): continue
+                r_3h_eps.append(float(p_m.iloc[idx_now:idx_now+3].fillna(0).sum()))
+            if not r_3h_eps: eps_m = []
+        if eps_m and idx_now < len(t):
+            eps_prob = round((sum(1 for x in r_3h_eps if x >= 0.5) / len(r_3h_eps)) * 100)
             max_eps_prob = max(max_eps_prob, eps_prob)
 
         chart_24h["regen"][name] = [round(float(x), 1) for x in p.iloc[max(0, idx_now-11):idx_now+13]]
-        chart_24h["boden"][name] = [min(100, max(0, round((float(x)/0.42)*100))) for x in b1.iloc[max(0, idx_now-11):idx_now+13]]
+        chart_24h["boden"][name] = [_boden_pct(x) for x in b1.iloc[max(0, idx_now-11):idx_now+13]]
 
         if name == cfg_entry[CONF_ORT]:
             mod_detail = m_werte
+            # FIX K4 (+M5): Druck/Wind von Sünzhausen merken statt col/idx_now der letzten Schleifenrunde
+            _pr, _ws = col("pressure_msl"), col("wind_speed_10m")
+            home_press_now, home_press_3h, home_wind_now = float(_pr.iloc[idx_now]), float(_pr.iloc[max(0, idx_now-3)]), float(_ws.iloc[idx_now])
             chart_24h["labels"] = [x.strftime("%H:%M") for x in t[max(0, idx_now-11):idx_now+13]]
             t_now, t_min24 = float(temp.iloc[idx_now]), float(temp.iloc[idx_now:idx_now+24].min())
             w_now, uv_max = float(w_spd.iloc[idx_now]), float(uv.iloc[idx_now:idx_now+24].max())
@@ -233,7 +329,8 @@ def _berechne_ki_daten(cfg_entry, settings):
                 "erosions_risiko": "Hoch" if (float(p.iloc[idx_now:idx_now+6].max()) >= 8.0 or (saett >= 80 and float(p.iloc[idx_now:idx_now+6].max()) >= 4.0)) else ("Mittel" if float(p.iloc[idx_now:idx_now+6].max()) >= 2.5 else "Gering"),
                 "trocken_tage": next((d_i for d_i in range(0, idx_now//24 + 1) if float(p.iloc[max(0, idx_now-(d_i+1)*24):max(1, idx_now-d_i*24)].sum()) >= 0.5), idx_now//24)
             }
-            mos_data = json.load(open("/config/.storage/unwetter_ki_mos.json", encoding="utf-8")) if os.path.exists("/config/.storage/unwetter_ki_mos.json") else {"bias": {}, "treffer_quote": {}}
+            try: mos_data = json.load(open("/config/.storage/unwetter_ki_mos.json", encoding="utf-8"))
+            except Exception: mos_data = {"bias": {}, "treffer_quote": {}}
             press_all, rh_all, pprob_all = col("pressure_msl"), col("relative_humidity_2m"), col("precipitation_probability")
             sun = col("sunshine_duration")
             for day_i in range(7):
@@ -247,7 +344,7 @@ def _berechne_ki_daten(cfg_entry, settings):
                     q_avg = sum(mos_data.get("treffer_quote", {}).values()) / max(1, len(mos_data.get("treffer_quote", {}))) if mos_data.get("treffer_quote") else 88.0
                     balken = 4 if (diff < 3.5 and q_avg >= 85 and day_i <= 2) else (3 if (diff < 8.0 and day_i <= 4) else (2 if diff < 15.0 else 1))
                     hr_list = [{"time": t[h_i].strftime("%H:%M"), "temp": round(float(temp.iloc[h_i]), 1), "dew": round(float(dew.iloc[h_i]), 1), "humidity": round(float(rh_all.iloc[h_i])), "precip": round(float(p.iloc[h_i]), 1), "precip_prob": round(float(pprob_all.iloc[h_i])), "wind": round(float(w_spd.iloc[h_i]), 1), "gusts": round(float(w_gst.iloc[h_i]), 1), "wind_dir": _wind_dir(float(w_dir.iloc[h_i])), "pressure": round(float(press_all.iloc[h_i]), 1)} for h_i in range(s_i, e_i)]
-                    item = {"tag": t[s_i].strftime("%a %d.%m."), "datum_iso": t[s_i].strftime("%Y-%m-%d"), "t_min": round(float(temp.iloc[s_i:e_i].min()), 1), "t_max": round(float(temp.iloc[s_i:e_i].max()), 1), "regen_ki": r_ki, "konfidenz": konf, "treffsicherheit_balken": balken, "boeen": round(float(w_gst.iloc[s_i:e_i].max()), 0), "wind_max": round(float(w_spd.iloc[s_i:e_i].max()), 0), "wind_dir": _wind_dir(float(w_dir.iloc[s_i:e_i].median())), "sonne_std": round(float(sun.iloc[s_i:e_i].sum()) / 3600.0, 1), "druck_hpa": round(float(press_all.iloc[s_i:e_i].mean()), 1), "uv_max": round(float(uv.iloc[s_i:e_i].max()), 1), "verdunstung": round(float(et0.iloc[s_i:e_i].sum()), 1), "boden_prozent": min(100, max(0, round((float(b1.iloc[s_i:e_i].mean())/0.42)*100))), "hourly": hr_list}
+                    item = {"tag": t[s_i].strftime("%a %d.%m."), "datum_iso": t[s_i].strftime("%Y-%m-%d"), "t_min": round(float(temp.iloc[s_i:e_i].min()), 1), "t_max": round(float(temp.iloc[s_i:e_i].max()), 1), "regen_ki": r_ki, "konfidenz": konf, "treffsicherheit_balken": balken, "boeen": round(float(w_gst.iloc[s_i:e_i].max()), 0), "wind_max": round(float(w_spd.iloc[s_i:e_i].max()), 0), "wind_dir": _wind_dir(float(w_dir.iloc[s_i:e_i].median())), "sonne_std": round(float(sun.iloc[s_i:e_i].sum()) / 3600.0, 1), "druck_hpa": round(float(press_all.iloc[s_i:e_i].mean()), 1), "uv_max": round(float(uv.iloc[s_i:e_i].max()), 1), "verdunstung": round(float(et0.iloc[s_i:e_i].sum()), 1), "boden_prozent": _boden_pct(b1.iloc[s_i:e_i].mean()), "hourly": hr_list}
                     forecast_7d.append(item)
                     if day_i < 5: forecast_5d.append({k: v for k, v in item.items() if k != "hourly"})
 
@@ -256,7 +353,7 @@ def _berechne_ki_daten(cfg_entry, settings):
         # --- LIVE-MODELL AUS model.json LADEN ---
         sc = [0.0, 0.0]
         try:
-            model_path = "/config/custom_components/unwetter_ki/model.json"
+            model_path = daten_pfad("model.json")  # FIX K5
             if os.path.exists(model_path):
                 with open(model_path) as f:
                     m = json.load(f)
@@ -299,8 +396,19 @@ def _berechne_ki_daten(cfg_entry, settings):
             sc = ki_modell.score([r3h/3.0, r3h, float(p.iloc[max(0, idx_now-48):idx_now].sum()), float(b1.iloc[idx_now]), float(b2.iloc[idx_now])])
             
         risiko = min(100.0, round((sc[1] if isinstance(sc, list) else float(sc)) * 100 * (settings["empfindlichkeit"]/50.0), 1))
+        # Dauerregen: größte 24-h-Summe im Fenster -23 h ... +24 h (gefallen + erwartet)
+        r24 = round(float(p.iloc[max(0, idx_now-23):idx_now+25].rolling(24, min_periods=1).sum().max()), 1)
         boeen, c_max = float(w_gst[idx_now:idx_now+3].max()), float(cape.iloc[idx_now:idx_now+3].max())
-        r1h_sek = round(max(float(p.iloc[idx_now:idx_now+3].max()), float(live_data.get("precipitation", 0.0)) if name == cfg_entry[CONF_ORT] else 0.0), 1); r3h = max(r3h, r1h_sek); orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_1h_mm": r1h_sek, "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
+        # FIX K1: CAPE-Maximum über alle Punkte übernehmen (vorher blieb max_cape immer 0 -> Hagel/Gewitter-Pfad tot)
+        max_cape = max(max_cape, c_max)
+        r1h_sek = round(max(float(p.iloc[idx_now:idx_now+3].max()), float(radar_mm.get(name, 0.0))), 1); r3h = max(r3h, r1h_sek); orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_24h_mm": r24, "regen_1h_mm": r1h_sek, "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
+        # Alle Messkanäle des Punkts für die Web-Infostation (rein informativ, keine Logik hängt daran)
+        _w = lambda s, n=1: round(float(s.iloc[idx_now]), n) if idx_now < len(s) else None
+        orte_erg[name].update({"lat": plat, "lon": plon, "quelle": "Open-Meteo" if "soil_moisture_0_to_7cm" in h else "Bright Sky (Ersatz)",
+            "temp_c": _w(temp), "taupunkt_c": _w(dew), "luftfeuchte_pct": _w(col("relative_humidity_2m"), 0), "druck_hpa": _w(col("pressure_msl")),
+            "wind_kmh": _w(w_spd), "wind_dir": _wind_dir(float(w_dir.iloc[idx_now])), "boeen_jetzt_kmh": _w(w_gst), "cape": round(c_max),
+            "regen_prob_pct": round(float(col("precipitation_probability").iloc[idx_now:idx_now+3].max())), "uv": _w(uv), "regen_jetzt_mm": _w(p),
+            "boden_tief_pct": _boden_pct(b2.iloc[idx_now]), "radar_mm_h": radar_mm.get(name), "modelle_3h_mm": m_werte, "ensemble_pct": eps_prob if eps_m else None})
     max_saett = max((v["bodensaettigung_prozent"] for v in orte_erg.values()), default=0)
     max_boeen = max((v["boeen_kmh"] for v in orte_erg.values()), default=0)
     max_r3h = max((v["regen_3h_mm"] for v in orte_erg.values()), default=0)
@@ -328,7 +436,11 @@ def _berechne_ki_daten(cfg_entry, settings):
     dwd_stark = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STARKREGEN","DAUERREGEN","GEWITTER","UNWETTER"]) for x in dwd)
     dwd_sturm = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STURMBÖEN", "SCHWERE STURM", "ORKAN"]) for x in dwd)
     dwd_hagel = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["HAGEL","SCHWERES GEWITTER"]) for x in dwd)
-    hang_flut = (max_1h >= eff_1h) or (max_r3h >= eff_3h) or (dwd_stark and extrem_boden)
+    # Dauerregen-Regel (Rückwärtstest Dez 2023 verpasst): nur Nahbereich, nur bei vollem Boden
+    max_r24 = max((orte_erg[k].get("regen_24h_mm", 0) for k in orte_erg if not k.startswith("Fern")), default=0)
+    dauer_rot = voll and max_r24 >= settings.get("dauerregen_alarm", 45.0)
+    dauer_gelb = voll and max_r24 >= settings.get("dauerregen_hinweis", 30.0)
+    hang_flut = (max_1h >= eff_1h) or (max_r3h >= eff_3h) or (dwd_stark and extrem_boden) or dauer_rot
     sturm_alarm = max_boeen >= settings["sturm_alarm"] or dwd_sturm
     hagel_alarm = (max_cape >= 1500 and (max_r3h >= 3.0 or max_1h >= 2.0)) or dwd_hagel
     alarm_typ = "FLUT" if hang_flut else ("HAGEL" if hagel_alarm else ("STURM" if sturm_alarm else "ALLGEMEIN"))
@@ -336,42 +448,48 @@ def _berechne_ki_daten(cfg_entry, settings):
     front_zieht_auf = (front_6h >= 6.0) or (west_r >= 8.0 and west_r > suenz_r + 2.5)
     ki_voralarm = nahe_grenze and front_zieht_auf
     rot = hang_flut or sturm_alarm or hagel_alarm or (max_risiko >= 80 and (max_r3h >= 8.0 or max_1h >= 5.0))
-    gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 70) or len(dwd) > 0
+    gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or dauer_gelb or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 70) or len(dwd) > 0
     ampel = "ROT" if rot else ("GELB" if gelb else "GRUEN")
     titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("KI-VORALARM / AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
     guard_info = f" (KI-Guardrail aktiv: Schwelle auf {eff_1h}mm/h & {eff_3h}mm/3h gesenkt)" if (auto_ki and extrem_boden and (eff_1h < settings["regen_1h_alarm"] or eff_3h < settings["regen_alarm"])) else ""
     if hang_flut and verkrustet: begr = f"Sturzflut-Alarm: Ausgetrockneter Boden ({max_saett}%, {trock_d}d trocken) kann Starkregen ({max_1h}mm/h, {max_r3h}mm/3h) nicht aufnehmen!{guard_info}"
     elif hang_flut and frost_boden: begr = f"Sturzflut-Alarm: Gefrorener Boden ({t_akt}°C) leitet Regen ({max_1h}mm/h, {max_r3h}mm/3h) direkt ins Tal!{guard_info}"
+    elif hang_flut and dauer_rot and max_1h < eff_1h and max_r3h < eff_3h: begr = f"Dauerregen-Flutalarm: {max_r24}mm in 24h auf gesättigten Boden ({max_saett}%) – Gräben, Bäche und Keller beobachten!"
     elif hang_flut: begr = f"Hangabfluss- & Flutalarm: Gesättigter Boden ({max_saett}%) + Starkregen ({max_1h}mm/h, {max_r3h}mm/3h).{guard_info}"
     elif hagel_alarm: begr = f"Hagel- & Schwergewitter-Alarm: Hohe Gewitterenergie (CAPE {int(max_cape)}) im Anmarsch."
     elif sturm_alarm: begr = f"Sturm-Alarm: Schwere Böen bis {max_boeen} km/h erwartet (Schwelle {settings['sturm_alarm']} km/h)."
     elif rot: begr = f"KI-Unwetter-Warnung: Hohes ML-Risiko ({max_risiko}%) bei gesättigtem Boden ({max_saett}%) und einsetzendem Regen ({max_1h}mm/h, {max_r3h}mm/3h)."
+    elif dauer_gelb and not ki_voralarm: begr = f"Dauerregen-Hinweis: {max_r24}mm in 24h bei vollem Boden ({max_saett}%). Pegel und Gräben im Blick behalten."
     elif ki_voralarm: begr = f"KI-Voralarm: Werte liegen knapp unter Grenzwert (Boden {max_saett}%, 1h {max_1h}mm, Böen {max_boeen}km/h) und es zieht eine weitere Front nach (+{front_6h}mm/6h, West {west_r}mm)."
     elif gelb and dwd: begr = f"Amtliche DWD-Warnung aktiv: {dwd[0]['headline']}"
     elif gelb: begr = f"Beobachtung: Erhöhte Werte (Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h). KI überwacht Frontenverlauf."
     else:
         b_status = "randvoll" if max_saett >= 80 else ("teilgesättigt" if max_saett >= 65 else "aufnahmefähig")
         begr = f"Alles im grünen Bereich: Boden bei {max_saett}% ({b_status}), Regen {max_1h}mm/h (3h: {max_r3h}mm), Böen {max_boeen}km/h."
-    meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
     uv_v, tp_v, tmin_v = float(agrar.get("uv",0)), float(agrar.get("taupunkt",0)), float(agrar.get("temp_min",5))
     dwd_gl = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["GLATTEIS","GLÄTTE","EISREGEN","SCHNEE"]) for x in dwd)
     glatt = "ROT" if (dwd_gl or (-1.5<=t_akt<=0.5 and (max_1h>=1.5 or max_r3h>=3.0))) else ("GELB" if (tmin_v<=0.5 and (max_r3h>=0.2 or abs(t_akt-tp_v)<=1.2 or front_6h>=0.3)) else "GRUEN")
     gl_txt = "Akute Glatteis-/Eisregengefahr" if glatt=="ROT" else ("Reif- & Überfrierungsglätte möglich" if glatt=="GELB" else "Kein Glatteisrisiko")
-    uv_l = ("Extrem (11+)","ROT") if uv_v>=11 else (("Sehr hoch (8-10)","ROT") if uv_v>=8 else (("Hoch (6-7)","GELB") if uv_v>=6 else (("Mäßig (3-5)","GELB") if uv_v>=3 else ("Niedrig (0-2)","GRUEN"))))
+    uv_l = ("Extrem (11+)","ORANGE") if uv_v>=11 else (("Sehr hoch (8-10)","ORANGE") if uv_v>=8 else (("Hoch (6-7)","GELB") if uv_v>=6 else (("Mäßig (3-5)","GELB") if uv_v>=3 else ("Niedrig (0-2)","GRUEN"))))
     wb_p = (2 if trock_d>=10 else (1 if trock_d>=5 else 0)) + (2 if max_saett<=25 else (1 if max_saett<=40 else 0)) + (1 if t_akt>=27 else 0) + (1 if max_boeen>=35 else 0)
-    wb_l = ("Stufe 5 · Sehr hoch","ROT") if wb_p>=5 else (("Stufe 4 · Hoch","ROT") if wb_p>=4 else (("Stufe 3 · Mittel","GELB") if wb_p>=3 else (("Stufe 2 · Gering","GELB") if wb_p>=2 else ("Stufe 1 · Sehr gering","GRUEN"))))
-    hitze = "ROT" if t_akt>=34 else ("GELB" if t_akt>=30 else "GRUEN")
+    # Waldbrand/Hitze/UV nie ROT (kein Weckalarm), höchstens ORANGE = Vorwarnung (Michael 16.12.)
+    wb_l = ("Stufe 5 · Sehr hoch","ORANGE") if wb_p>=5 else (("Stufe 4 · Hoch","ORANGE") if wb_p>=4 else (("Stufe 3 · Mittel","GELB") if wb_p>=3 else (("Stufe 2 · Gering","GRUEN") if wb_p>=2 else ("Stufe 1 · Sehr gering","GRUEN"))))
+    hitze = "ORANGE" if t_akt>=35 else ("GELB" if t_akt>=30 else "GRUEN")
     frost_sp = ("ROT" if tmin_v<=-2.0 else ("GELB" if tmin_v<=1.0 else "GRUEN")) if jetzt.month in [4,5,6,7,8,9,10] else "GRUEN"
-    if glatt=="ROT" or wb_l[1]=="ROT" or hitze=="ROT": 
+    if glatt=="ROT": 
         ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
         if glatt=="ROT": begr = f"Glatteis-Alarm: Akute Glatteis-/Eisregengefahr bei {t_akt}°C und Niederschlag ({max_r3h}mm/3h)!"
-        meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
-    elif (glatt=="GELB" or wb_l[1]=="GELB" or hitze=="GELB" or frost_sp=="GELB") and ampel=="GRUEN": 
+    elif (wb_l[1]=="ORANGE" or hitze=="ORANGE") and ampel in ("GRUEN", "GELB"):
+        ampel, titel = "ORANGE", "VORWARNUNG"
+        teile = ([f"Waldbrandgefahr {wb_l[0]} ({trock_d} Tage trocken, Boden {max_saett}%)"] if wb_l[1]=="ORANGE" else []) + ([f"Hitze {t_akt}°C"] if hitze=="ORANGE" else [])
+        vorw = "Vorwarnung: " + " und ".join(teile) + ". Kein Unwetteralarm."
+        begr = vorw if "Alles im grünen Bereich" in begr else f"{vorw} {begr}"
+    elif (glatt=="GELB" or wb_l[1]=="GELB" or hitze=="GELB" or frost_sp in ("GELB", "ROT")) and ampel=="GRUEN": 
         ampel, titel = "GELB", "KI-VORALARM / AUFMERKSAMKEIT"
 
     # Text-Korrektur: Wenn die Ampel im Nachhinein auf Gelb/Rot gesetzt wurde, Text anpassen
     if ampel != "GRUEN" and "Alles im grünen Bereich" in begr:
-        if frost_sp == "GELB":
+        if frost_sp in ("GELB", "ROT"):
             begr = f"Spätfrost-Hinweis: Tiefstwert bis {tmin_v}°C erwartet. Bitte empfindliche Pflanzen schützen."
         elif glatt == "GELB":
             begr = f"Glättegefahr: Temperaturen um {t_akt}°C bei feuchter Witterung. Bitte Vorsicht auf Straßen und Gehwegen."
@@ -379,7 +497,8 @@ def _berechne_ki_daten(cfg_entry, settings):
             begr = f"Hitzehinweis: Temperaturen bis {t_akt}°C. Bitte auf ausreichend Flüssigkeit achten."
         else:
             begr = f"Erhöhte Aufmerksamkeit: Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h."
-        meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
+    # Meldungsarchiv nur EINMAL pro Lauf mit dem endgültigen Ergebnis füllen (vorher GRÜN+GELB im Wechsel)
+    meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
     h_txt = "Hitzewarnung" if hitze!="GRUEN" else "Normal"
     f_txt = "Frostgefahr" if frost_sp!="GRUEN" else "Kein Frost"
     gefahren_check = {"glatteis": {"stufe": glatt, "text": gl_txt}, "uv": {"stufe": uv_l[1], "text": f"UV {uv_v} · {uv_l[0]}"}, "waldbrand": {"stufe": wb_l[1], "text": f"{wb_l[0]} ({trock_d}d trocken, Boden {max_saett}%)"}, "hitze": {"stufe": hitze, "text": f"{t_akt}°C · {h_txt}"}, "spaetfrost": {"stufe": frost_sp, "text": f"Min {tmin_v}°C · {f_txt}"}}
@@ -387,23 +506,22 @@ def _berechne_ki_daten(cfg_entry, settings):
     ki_regen_prob = max(max_eps_prob, min(100, round((float(agrar.get("regen_prob_3h", 0)) * 0.4) + ((mod_hits / 3.0) * 100 * 0.6))))
     if max_r3h >= 0.3 and ki_regen_prob < 65: ki_regen_prob = 75
     # --- LIVE DATEN SICHER LADEN ---
-    l_rain = float(live_data.get("precipitation") or 0) if 'live_data' in locals() else 0.0
-    l_temp = float(live_data.get("temperature_2m") or t_akt) if 'live_data' in locals() else t_akt
-    l_press = float(live_data.get("pressure_msl") or col("pressure_msl").iloc[idx_now]) if 'live_data' in locals() else 1013.0
-    l_wind = float(live_data.get("wind_speed_10m") or col("wind_speed_10m").iloc[idx_now]) if 'live_data' in locals() else 0.0
-    l_gusts = float(live_data.get("wind_gusts_10m") or 0) if 'live_data' in locals() else 0.0
-    press_3h_ago = float(col("pressure_msl").iloc[max(0, idx_now-3)]) if 'col' in locals() and 'idx_now' in locals() else 1013.0
-    press_drop = press_3h_ago - l_press
-    radar_ok = locals().get('radar_ok', False)
+    # FIX K4: keine locals()-Konstrukte mehr, live_data ist immer ein Dict
+    l_rain = float(live_data.get("precipitation") or 0)
+    l_temp = float(live_data.get("temperature_2m") or t_akt)
+    l_press = float(live_data.get("pressure_msl") or home_press_now)
+    l_wind = float(live_data.get("wind_speed_10m") or home_wind_now)
+    l_gusts = float(live_data.get("wind_gusts_10m") or 0)
+    press_drop = home_press_3h - l_press
     def _ml_sub(fn, fmap):
         try:
-            mp = "/config/custom_components/unwetter_ki/" + fn
+            mp = daten_pfad(fn)  # FIX K5
             if not os.path.exists(mp): return 0
             md = json.load(open(mp, encoding="utf-8"))
             z = md["intercept"] + sum(c * (fmap.get(k, 0.0) - mn) / sc for k, mn, sc, c in zip(md["features"], md["mean"], md["scale"], md["coef"]))
             return min(100, round((1 / (1 + math.exp(-max(-500, min(500, z))))) * 100))
         except Exception: return 0
-    _fm = {"wind_gusts_max": max_boeen, "pressure_drop_3h": max(0.0, round(press_drop, 1)), "rain_3h": max_r3h, "convective_burst": max_1h * (1.0 if jetzt.month in [4,5,6,7,8,9] else 0.0), "soil_moisture_0": max_saett}
+    _fm = {"wind_gusts_max": max_boeen, "pressure_drop_3h": max(0.0, round(press_drop, 1)), "rain_3h": max_r3h, "convective_burst": max_1h * (1.0 if jetzt.month in [4,5,6,7,8,9] else 0.0), "soil_moisture_0": _boden_m3(max_saett)}  # M4: Modell erwartet m³/m³, nicht %
     ki_sturm_pct = _ml_sub("model_sturm.json", _fm) if max_boeen >= 45 else 0
     ki_hagel_pct = _ml_sub("model_hagel.json", _fm) if (max_cape >= 600 or (jetzt.month in [4,5,6,7,8,9] and max_1h >= 5.0)) else 0
 
@@ -427,17 +545,19 @@ def _berechne_ki_daten(cfg_entry, settings):
             pass
 
     pegel_region, nachbar_warnungen = _get_hydro_und_umkreis(lat, lon)
+    station = _get_station()
     status = {
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "forecast_7d": forecast_7d, "ki_mos": mos_data, "chart_24h": chart_24h,
         "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": min(100, round((wb_p/5.0)*100))},
-        "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
+        "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station_status": {"radar": radar_ok, "weihstephan": l_temp is not None, "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
-        "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": (json.load(open("/config/.storage/unwetter_ki_lern_log.json", encoding="utf-8")) if os.path.exists("/config/.storage/unwetter_ki_lern_log.json") else {}), "ki_justage": (json.load(open("/config/.storage/unwetter_ki_ki_justage.json", encoding="utf-8")) if os.path.exists("/config/.storage/unwetter_ki_ki_justage.json") else {})
+        "station": station, "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.5.0",
+        "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
+        "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": _lade_json("/config/.storage/unwetter_ki_lern_log.json", {}), "ki_justage": _lade_json("/config/.storage/unwetter_ki_ki_justage.json", {})
     }
     github_upload(cfg_entry, status)
     alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
@@ -454,14 +574,15 @@ def _berechne_ki_daten(cfg_entry, settings):
     heute_str = jetzt.strftime("%d.%m.%Y")
     
     if test_aktiv and jetzt.day == test_tag and jetzt.month == test_monat:
-        if settings.get("letzter_test_alarm") != heute_str:
+        # FIX K2: Marker im Original-Dict prüfen/setzen, nicht in der Kopie -> kein Wiederholen alle 20 min
+        if settings_ref.get("letzter_test_alarm") != heute_str:
             # Wir rufen den Alarm-Manager direkt auf
             alarm_manager(cfg_entry, "ROT", "TEST", 
                           f"🧪 <b>JÄHRLICHER TEST-ALARM:</b> Dies ist ein automatischer Funktionstest des Unwetter-Wächters für den {heute_str}. Bitte keine Panik, alles funktioniert einwandfrei!", 
                           "System-Test", 15.0, 50.0)
             # Datum speichern, damit er nicht alle 10 Minuten erneut klingelt
-            settings["letzter_test_alarm"] = heute_str
-            _atomic_json_write("/config/.storage/unwetter_ki_settings.json", settings)
+            settings_ref["letzter_test_alarm"] = heute_str
+            _atomic_json_write("/config/.storage/unwetter_ki_settings.json", settings_ref)
             _LOGGER.warning(f"Jährlicher Test-Alarm für {heute_str} wurde ausgelöst!")
 
     return status
