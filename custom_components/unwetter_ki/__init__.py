@@ -128,6 +128,40 @@ def _get_station():
             "regen_10min": f("precipitation_10"), "regen_60min": f("precipitation_60"), "sonne_60min": f("sunshine_60", 0),
             "wolken": f("cloud_cover", 0), "sicht_km": f("visibility", 1, 1000.0), "wetter": w.get("condition")}
 
+STUFEN = ("GRUEN", "GELB", "ROT")
+
+def _plausi(st, heim, radar_ok, radar_mm, n_punkte):
+    """Kontrolllicht: prüft, ob die Eingangsdaten zueinander passen (Modell vs. echte Messung, Ausfälle).
+    Ändert die Ampel nicht, zeigt nur, wie verlässlich die aktuelle Bewertung ist."""
+    pr = []
+    add = lambda c, stufe, txt: pr.append({"check": c, "stufe": stufe, "text": txt})
+    add("Messpunkte", "GRUEN" if n_punkte >= 9 else ("GELB" if n_punkte >= 5 else "ROT"), f"{n_punkte} von 9 Punkten ausgewertet")
+    add("Radar", "GRUEN" if radar_ok else "GELB", "DWD-Radar aktuell" if radar_ok else "Radar fehlt oder veraltet: lokale Gewitterzellen werden evtl. nicht erkannt")
+    if st.get("temp") is None:
+        add("Station", "GELB", "Keine Messwerte der DWD-Station, Modell kann nicht gegengeprüft werden")
+    else:
+        try:
+            alter = round((datetime.now().astimezone() - datetime.fromisoformat(str(st.get("zeit")))).total_seconds() / 60)
+            add("Stationsalter", "GELB" if alter > 120 else "GRUEN", f"Messung vor {alter} Min.")
+        except Exception:
+            pass
+        ht, hp = heim.get("temp_c"), heim.get("druck_hpa")
+        if ht is not None:
+            dt = round(abs(st["temp"] - ht), 1)
+            add("Temperatur", "ROT" if dt >= 8 else ("GELB" if dt >= 5 else "GRUEN"), f"Modell {ht} °C, gemessen {st['temp']} °C (Abweichung {dt} °C)")
+        if hp is not None and st.get("druck") is not None:
+            dp = round(abs(st["druck"] - hp), 1)
+            add("Luftdruck", "GELB" if dp >= 5 else "GRUEN", f"Modell {hp} hPa, gemessen {st['druck']} hPa")
+        r_mess, r_sicht = st.get("regen_60min") or 0.0, max([heim.get("regen_jetzt_mm") or 0.0, heim.get("regen_1h_mm") or 0.0] + list(radar_mm.values()))
+        add("Regen", "GELB" if (r_mess >= 1.0 and r_sicht < 0.2) else "GRUEN",
+            f"Station misst {r_mess} mm/h, Modell und Radar sehen keinen Regen" if (r_mess >= 1.0 and r_sicht < 0.2) else f"Messung {r_mess} mm/h passt zu Modell/Radar ({round(r_sicht, 1)} mm/h)")
+        b_mess, b_mod = st.get("boeen") or 0.0, heim.get("boeen_kmh") or 0.0
+        if b_mess >= 50 and b_mod < b_mess - 30:
+            add("Böen", "GELB", f"Station misst {b_mess} km/h Böen, Modell nur {b_mod} km/h")
+    stufe = max((x["stufe"] for x in pr), key=STUFEN.index, default="GRUEN")
+    fehler = [x["text"] for x in pr if x["stufe"] != "GRUEN"]
+    return {"stufe": stufe, "text": "Alle Daten plausibel" if not fehler else "; ".join(fehler), "pruefungen": pr}
+
 RADAR_MAX_ALTER_MIN = 120  # älteres Radarbild gilt als Ausfall
 
 def _get_radar_punkte(punkte):
@@ -546,6 +580,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
 
     pegel_region, nachbar_warnungen = _get_hydro_und_umkreis(lat, lon)
     station = _get_station()
+    plausi = _plausi(station, orte_erg.get(cfg_entry[CONF_ORT], {}), radar_ok, radar_mm, len(orte_erg))
     status = {
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
@@ -555,7 +590,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.5.0",
+        "station": station, "plausi": plausi, "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.6.0",
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": _lade_json("/config/.storage/unwetter_ki_lern_log.json", {}), "ki_justage": _lade_json("/config/.storage/unwetter_ki_ki_justage.json", {})
     }
