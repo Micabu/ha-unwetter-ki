@@ -1,4 +1,4 @@
-# Unwetter-Wächter Sünzhausen – Dashboard v3.1 (16.12.2026, braucht Integration v2.7.0)
+# Unwetter-Wächter Sünzhausen – Dashboard v3.2 (16.12.2026, braucht Integration v2.7.1)
 # Braucht: Mushroom, card-mod, mini-graph-card, weather-radar-card (bei dir installiert).
 # Wird als NEUES Dashboard angelegt bzw. ersetzt den Inhalt von "Unwetter-Wächter".
 title: Unwetter-Wächter
@@ -6,11 +6,9 @@ views:
   - title: Lage
     path: lage
     icon: mdi:weather-lightning-rainy
-    type: sections
-    max_columns: 3
-    sections:
-      - type: grid
-        column_span: 3
+    type: sidebar
+    cards:
+      - type: vertical-stack
         cards:
           - type: custom:mushroom-template-card
             entity: sensor.unwetter_ki_sunzhausen_sunzhausen_gesamt_ampel
@@ -72,10 +70,10 @@ views:
               {% if m > 25 %}<ha-alert alert-type="error" title="Ausfall-Wächter">Seit {{ m }} Minuten keine neuen Daten. Die Warnungen sind nicht aktuell! Bitte Integration prüfen.</ha-alert>{% endif %}
               {% if states('sensor.unwetter_ki_sunzhausen_plausibilitats_check_kontrolllicht') not in ['GRUEN', 'unknown', 'unavailable'] %}<ha-alert alert-type="warning" title="Kontrolllicht">{{ state_attr('sensor.unwetter_ki_sunzhausen_plausibilitats_check_kontrolllicht', 'text') }}</ha-alert>{% endif %}
       - type: grid
+        title: Messwerte (24 h)
+        columns: 4
+        square: false
         cards:
-          - type: heading
-            heading: Messwerte (24 h)
-            icon: mdi:chart-bell-curve-cumulative
           - type: custom:mini-graph-card
             entities: [sensor.unwetter_ki_sunzhausen_sunzhausen_bodensattigung]
             name: Boden
@@ -172,10 +170,10 @@ views:
                   box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
                 }
       - type: grid
+        title: Gefahren laut KI
+        columns: 4
+        square: false
         cards:
-          - type: heading
-            heading: Gefahren laut KI
-            icon: mdi:brain
           - type: gauge
             entity: sensor.unwetter_ki_sunzhausen_sunzhausen_ki_regen_risiko
             name: Regen
@@ -233,114 +231,10 @@ views:
                   box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
                 }
       - type: grid
-        column_span: 3
+        title: Verlauf 48 h
+        columns: 2
+        square: false
         cards:
-          - type: heading
-            heading: Weitere Gefahren
-            icon: mdi:shield-alert-outline
-          - type: custom:mushroom-template-card
-            entity: sensor.unwetter_ki_sunzhausen_glatte_gefahr
-            primary: Glätte
-            secondary: "{{ state_attr('sensor.unwetter_ki_sunzhausen_glatte_gefahr', 'text') or 'keine Daten' }}"
-            icon: mdi:snowflake-alert
-            color: "{{ {'GRUEN':'green','GELB':'amber','ORANGE':'orange','ROT':'red'}.get(states('sensor.unwetter_ki_sunzhausen_glatte_gefahr'), 'grey') }}"
-            icon_color: "{{ {'GRUEN':'green','GELB':'amber','ORANGE':'orange','ROT':'red'}.get(states('sensor.unwetter_ki_sunzhausen_glatte_gefahr'), 'grey') }}"
-            tap_action: {action: more-info}
-            grid_options: {columns: 6}
-            card_mod:
-              style: |
-                ha-card {
-                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
-                  border: 1px solid rgba(0,229,255,.16);
-                  border-radius: 18px;
-                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
-                }
-          - type: custom:mushroom-template-card
-            entity: sensor.unwetter_ki_sunzhausen_hitze
-            primary: Hitze
-            secondary: "{{ state_attr('sensor.unwetter_ki_sunzhausen_hitze', 'text') or 'keine Daten' }}"
-            icon: mdi:thermometer-high
-            color: "{{ {'GRUEN':'green','GELB':'amber','ORANGE':'orange','ROT':'red'}.get(states('sensor.unwetter_ki_sunzhausen_hitze'), 'grey') }}"
-            icon_color: "{{ {'GRUEN':'green','GELB':'amber','ORANGE':'orange','ROT':'red'}.get(states('sensor.unwetter_ki_sunzhausen_hitze'), 'grey') }}"
-            tap_action: {action: more-info}
-            grid_options: {columns: 6}
-            card_mod:
-              style: |
-                ha-card {
-                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
-                  border: 1px solid rgba(0,229,255,.16);
-                  border-radius: 18px;
-                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
-                }
-          - type: custom:mushroom-template-card
-            entity: sensor.unwetter_ki_sunzhausen_uv_belastung
-            primary: UV
-            secondary: "{{ state_attr('sensor.unwetter_ki_sunzhausen_uv_belastung', 'text') or 'keine Daten' }}"
-            icon: mdi:white-balance-sunny
-            color: "{{ {'GRUEN':'green','GELB':'amber','ORANGE':'orange','ROT':'red'}.get(states('sensor.unwetter_ki_sunzhausen_uv_belastung'), 'grey') }}"
-            icon_color: "{{ {'GRUEN':'green','GELB':'amber','ORANGE':'orange','ROT':'red'}.get(states('sensor.unwetter_ki_sunzhausen_uv_belastung'), 'grey') }}"
-            tap_action: {action: more-info}
-            grid_options: {columns: 6}
-            card_mod:
-              style: |
-                ha-card {
-                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
-                  border: 1px solid rgba(0,229,255,.16);
-                  border-radius: 18px;
-                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
-                }
-          - type: custom:mushroom-template-card
-            entity: sensor.unwetter_ki_sunzhausen_waldbrand_gefahr
-            primary: Waldbrand
-            secondary: "{{ state_attr('sensor.unwetter_ki_sunzhausen_waldbrand_gefahr', 'text') or 'keine Daten' }}"
-            icon: mdi:pine-tree-fire
-            color: "{{ {'GRUEN':'green','GELB':'amber','ORANGE':'orange','ROT':'red'}.get(states('sensor.unwetter_ki_sunzhausen_waldbrand_gefahr'), 'grey') }}"
-            icon_color: "{{ {'GRUEN':'green','GELB':'amber','ORANGE':'orange','ROT':'red'}.get(states('sensor.unwetter_ki_sunzhausen_waldbrand_gefahr'), 'grey') }}"
-            tap_action: {action: more-info}
-            grid_options: {columns: 6}
-            card_mod:
-              style: |
-                ha-card {
-                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
-                  border: 1px solid rgba(0,229,255,.16);
-                  border-radius: 18px;
-                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
-                }
-          - type: custom:mushroom-template-card
-            entity: sensor.unwetter_ki_sunzhausen_spatfrost
-            primary: Spätfrost
-            secondary: "{{ state_attr('sensor.unwetter_ki_sunzhausen_spatfrost', 'text') or 'keine Daten' }}"
-            icon: mdi:snowflake-thermometer
-            color: "{{ {'GRUEN':'green','GELB':'amber','ORANGE':'orange','ROT':'red'}.get(states('sensor.unwetter_ki_sunzhausen_spatfrost'), 'grey') }}"
-            icon_color: "{{ {'GRUEN':'green','GELB':'amber','ORANGE':'orange','ROT':'red'}.get(states('sensor.unwetter_ki_sunzhausen_spatfrost'), 'grey') }}"
-            tap_action: {action: more-info}
-            grid_options: {columns: 6}
-            card_mod:
-              style: |
-                ha-card {
-                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
-                  border: 1px solid rgba(0,229,255,.16);
-                  border-radius: 18px;
-                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
-                }
-      - type: grid
-        cards:
-          - type: heading
-            heading: Verlauf & Felder
-            icon: mdi:chart-timeline-variant
-          - type: history-graph
-            hours_to_show: 48
-            entities:
-              - entity: sensor.unwetter_ki_sunzhausen_sunzhausen_gesamt_ampel
-                name: Ampel
-            card_mod:
-              style: |
-                ha-card {
-                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
-                  border: 1px solid rgba(0,229,255,.16);
-                  border-radius: 18px;
-                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
-                }
           - type: history-graph
             hours_to_show: 48
             entities:
@@ -360,12 +254,29 @@ views:
                   border-radius: 18px;
                   box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
                 }
+          - type: history-graph
+            hours_to_show: 48
+            entities:
+              - entity: sensor.unwetter_ki_sunzhausen_sunzhausen_gesamt_ampel
+                name: Ampel
+            card_mod:
+              style: |
+                ha-card {
+                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                  border: 1px solid rgba(0,229,255,.16);
+                  border-radius: 18px;
+                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                }
+      - type: grid
+        title: Feld & Modelle
+        columns: 3
+        square: false
+        cards:
           - type: tile
             entity: sensor.unwetter_ki_sunzhausen_sunzhausen_spritz_ampel_acker
             name: Spritzwetter
             icon: mdi:tractor
             color: green
-            grid_options: {columns: 6}
             card_mod:
               style: |
                 ha-card {
@@ -378,7 +289,6 @@ views:
             entity: sensor.unwetter_ki_sunzhausen_sunzhausen_erosions_abspulrisiko
             name: Abspülrisiko
             color: brown
-            grid_options: {columns: 6}
             card_mod:
               style: |
                 ha-card {
@@ -391,7 +301,6 @@ views:
             entity: sensor.unwetter_ki_sunzhausen_sunzhausen_wettermodell_abgleich
             name: Wettermodelle
             color: grey
-            grid_options: {columns: 12}
             card_mod:
               style: |
                 ha-card {
@@ -400,6 +309,723 @@ views:
                   border-radius: 18px;
                   box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
                 }
+      - type: custom:mushroom-chips-card
+        view_layout: {position: sidebar}
+        alignment: justify
+        chips:
+          - type: template
+            content: Stunde
+            icon_color: "{{ 'cyan' if is_state('select.unwetter_ki_sunzhausen_diagramm_zeitraum', 'Stunde') else 'disabled' }}"
+            icon: "{{ 'mdi:radiobox-marked' if is_state('select.unwetter_ki_sunzhausen_diagramm_zeitraum', 'Stunde') else 'mdi:radiobox-blank' }}"
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target: {entity_id: select.unwetter_ki_sunzhausen_diagramm_zeitraum}
+              data: {option: Stunde}
+          - type: template
+            content: Tag
+            icon_color: "{{ 'cyan' if is_state('select.unwetter_ki_sunzhausen_diagramm_zeitraum', 'Tag') else 'disabled' }}"
+            icon: "{{ 'mdi:radiobox-marked' if is_state('select.unwetter_ki_sunzhausen_diagramm_zeitraum', 'Tag') else 'mdi:radiobox-blank' }}"
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target: {entity_id: select.unwetter_ki_sunzhausen_diagramm_zeitraum}
+              data: {option: Tag}
+          - type: template
+            content: Woche
+            icon_color: "{{ 'cyan' if is_state('select.unwetter_ki_sunzhausen_diagramm_zeitraum', 'Woche') else 'disabled' }}"
+            icon: "{{ 'mdi:radiobox-marked' if is_state('select.unwetter_ki_sunzhausen_diagramm_zeitraum', 'Woche') else 'mdi:radiobox-blank' }}"
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target: {entity_id: select.unwetter_ki_sunzhausen_diagramm_zeitraum}
+              data: {option: Woche}
+          - type: template
+            content: Monat
+            icon_color: "{{ 'cyan' if is_state('select.unwetter_ki_sunzhausen_diagramm_zeitraum', 'Monat') else 'disabled' }}"
+            icon: "{{ 'mdi:radiobox-marked' if is_state('select.unwetter_ki_sunzhausen_diagramm_zeitraum', 'Monat') else 'mdi:radiobox-blank' }}"
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target: {entity_id: select.unwetter_ki_sunzhausen_diagramm_zeitraum}
+              data: {option: Monat}
+          - type: template
+            content: Jahr
+            icon_color: "{{ 'cyan' if is_state('select.unwetter_ki_sunzhausen_diagramm_zeitraum', 'Jahr') else 'disabled' }}"
+            icon: "{{ 'mdi:radiobox-marked' if is_state('select.unwetter_ki_sunzhausen_diagramm_zeitraum', 'Jahr') else 'mdi:radiobox-blank' }}"
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target: {entity_id: select.unwetter_ki_sunzhausen_diagramm_zeitraum}
+              data: {option: Jahr}
+        card_mod:
+          style: |
+            ha-card { --chip-background: rgba(22,30,48,.9); --chip-border-color: rgba(0,229,255,.18); --chip-height: 32px; --chip-spacing: 4px; }
+      - type: vertical-stack
+        view_layout: {position: sidebar}
+        cards:
+          - type: custom:mushroom-template-card
+            entity: sensor.unwetter_ki_sunzhausen_glatte_gefahr
+            primary: Glätte
+            secondary: "{{ state_attr(entity, 'text') or 'keine Daten' }}"
+            icon: mdi:snowflake-alert
+            color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
+            icon_color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
+            tap_action: {action: more-info}
+            card_mod:
+              style: |
+                ha-card {
+                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                  border: 1px solid rgba(0,229,255,.16);
+                  border-radius: 18px;
+                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Stunde}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_glatte_gefahr]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 1
+                points_per_hour: 12
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Tag}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_glatte_gefahr]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 24
+                points_per_hour: 2
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Woche}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_glatte_gefahr]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 168
+                points_per_hour: 0.5
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Monat}]
+            card:
+                type: statistics-graph
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_glatte_gefahr, name: Glätte}]
+                days_to_show: 30
+                period: day
+                chart_type: line
+                stat_types: [max]
+                hide_legend: true
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Jahr}]
+            card:
+                type: statistics-graph
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_glatte_gefahr, name: Glätte}]
+                days_to_show: 365
+                period: week
+                chart_type: line
+                stat_types: [max]
+                hide_legend: true
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+      - type: vertical-stack
+        view_layout: {position: sidebar}
+        cards:
+          - type: custom:mushroom-template-card
+            entity: sensor.unwetter_ki_sunzhausen_hitze
+            primary: Hitze
+            secondary: "{{ state_attr(entity, 'text') or 'keine Daten' }}"
+            icon: mdi:thermometer-high
+            color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
+            icon_color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
+            tap_action: {action: more-info}
+            card_mod:
+              style: |
+                ha-card {
+                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                  border: 1px solid rgba(0,229,255,.16);
+                  border-radius: 18px;
+                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Stunde}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_hitze]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 1
+                points_per_hour: 12
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Tag}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_hitze]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 24
+                points_per_hour: 2
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Woche}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_hitze]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 168
+                points_per_hour: 0.5
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Monat}]
+            card:
+                type: statistics-graph
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_hitze, name: Hitze}]
+                days_to_show: 30
+                period: day
+                chart_type: line
+                stat_types: [max]
+                hide_legend: true
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Jahr}]
+            card:
+                type: statistics-graph
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_hitze, name: Hitze}]
+                days_to_show: 365
+                period: week
+                chart_type: line
+                stat_types: [max]
+                hide_legend: true
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+      - type: vertical-stack
+        view_layout: {position: sidebar}
+        cards:
+          - type: custom:mushroom-template-card
+            entity: sensor.unwetter_ki_sunzhausen_uv_belastung
+            primary: UV
+            secondary: "{{ state_attr(entity, 'text') or 'keine Daten' }}"
+            icon: mdi:white-balance-sunny
+            color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
+            icon_color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
+            tap_action: {action: more-info}
+            card_mod:
+              style: |
+                ha-card {
+                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                  border: 1px solid rgba(0,229,255,.16);
+                  border-radius: 18px;
+                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Stunde}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_uv_belastung]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 1
+                points_per_hour: 12
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Tag}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_uv_belastung]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 24
+                points_per_hour: 2
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Woche}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_uv_belastung]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 168
+                points_per_hour: 0.5
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Monat}]
+            card:
+                type: statistics-graph
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_uv_belastung, name: UV}]
+                days_to_show: 30
+                period: day
+                chart_type: line
+                stat_types: [max]
+                hide_legend: true
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Jahr}]
+            card:
+                type: statistics-graph
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_uv_belastung, name: UV}]
+                days_to_show: 365
+                period: week
+                chart_type: line
+                stat_types: [max]
+                hide_legend: true
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+      - type: vertical-stack
+        view_layout: {position: sidebar}
+        cards:
+          - type: custom:mushroom-template-card
+            entity: sensor.unwetter_ki_sunzhausen_waldbrand_gefahr
+            primary: Waldbrand
+            secondary: "{{ state_attr(entity, 'text') or 'keine Daten' }}"
+            icon: mdi:pine-tree-fire
+            color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
+            icon_color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
+            tap_action: {action: more-info}
+            card_mod:
+              style: |
+                ha-card {
+                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                  border: 1px solid rgba(0,229,255,.16);
+                  border-radius: 18px;
+                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Stunde}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_waldbrand_gefahr]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 1
+                points_per_hour: 12
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Tag}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_waldbrand_gefahr]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 24
+                points_per_hour: 2
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Woche}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_waldbrand_gefahr]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 168
+                points_per_hour: 0.5
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Monat}]
+            card:
+                type: statistics-graph
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_waldbrand_gefahr, name: Waldbrand}]
+                days_to_show: 30
+                period: day
+                chart_type: line
+                stat_types: [max]
+                hide_legend: true
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Jahr}]
+            card:
+                type: statistics-graph
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_waldbrand_gefahr, name: Waldbrand}]
+                days_to_show: 365
+                period: week
+                chart_type: line
+                stat_types: [max]
+                hide_legend: true
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+      - type: vertical-stack
+        view_layout: {position: sidebar}
+        cards:
+          - type: custom:mushroom-template-card
+            entity: sensor.unwetter_ki_sunzhausen_spatfrost
+            primary: Spätfrost
+            secondary: "{{ state_attr(entity, 'text') or 'keine Daten' }}"
+            icon: mdi:snowflake-thermometer
+            color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
+            icon_color: "{{ ['green','amber','orange','red'][states(entity) | int(0)] if states(entity) | is_number else 'grey' }}"
+            tap_action: {action: more-info}
+            card_mod:
+              style: |
+                ha-card {
+                  background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                  border: 1px solid rgba(0,229,255,.16);
+                  border-radius: 18px;
+                  box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Stunde}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_spatfrost]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 1
+                points_per_hour: 12
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Tag}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_spatfrost]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 24
+                points_per_hour: 2
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Woche}]
+            card:
+                type: custom:mini-graph-card
+                entities: [sensor.unwetter_ki_sunzhausen_spatfrost]
+                show: {name: false, icon: false, state: false, fill: fade, labels: true, points: false}
+                hours_to_show: 168
+                points_per_hour: 0.5
+                lower_bound: 0
+                upper_bound: 3
+                smoothing: false
+                line_width: 3
+                height: 90
+                color_thresholds:
+                - {value: 0, color: "#2ee59d"}
+                - {value: 1, color: "#ffd23f"}
+                - {value: 2, color: "#ff8a00"}
+                - {value: 3, color: "#ff3b5c"}
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Monat}]
+            card:
+                type: statistics-graph
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_spatfrost, name: Spätfrost}]
+                days_to_show: 30
+                period: day
+                chart_type: line
+                stat_types: [max]
+                hide_legend: true
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
+          - type: conditional
+            conditions: [{condition: state, entity: select.unwetter_ki_sunzhausen_diagramm_zeitraum, state: Jahr}]
+            card:
+                type: statistics-graph
+                entities: [{entity: sensor.unwetter_ki_sunzhausen_spatfrost, name: Spätfrost}]
+                days_to_show: 365
+                period: week
+                chart_type: line
+                stat_types: [max]
+                hide_legend: true
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+                      border: 1px solid rgba(0,229,255,.16);
+                      border-radius: 18px;
+                      box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+                    }
 
   - title: Steuerung
     path: steuerung

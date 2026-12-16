@@ -19,11 +19,11 @@ SENSOREN = [
     ("modell_check", "Wettermodell-Abgleich", None, "mdi:weather-cloudy-clock", False),
     ("aktualisiert", "Letztes KI-Update (Watchdog)", None, "mdi:clock-check", False),
     ("plausi", "Plausibilitäts-Check (Kontrolllicht)", None, "mdi:check-decagram", False),
-    ("glatteis", "Glätte-Gefahr", None, "mdi:snowflake-alert", False),
-    ("uv", "UV-Belastung", None, "mdi:white-balance-sunny", False),
-    ("waldbrand", "Waldbrand-Gefahr", None, "mdi:pine-tree-fire", False),
-    ("hitze", "Hitze", None, "mdi:thermometer-high", False),
-    ("spaetfrost", "Spätfrost", None, "mdi:snowflake-thermometer", False),
+    ("glatteis", "Glätte-Gefahr", None, "mdi:snowflake-alert", True),
+    ("uv", "UV-Belastung", None, "mdi:white-balance-sunny", True),
+    ("waldbrand", "Waldbrand-Gefahr", None, "mdi:pine-tree-fire", True),
+    ("hitze", "Hitze", None, "mdi:thermometer-high", True),
+    ("spaetfrost", "Spätfrost", None, "mdi:snowflake-thermometer", True),
     ("besucher", "Webseiten-Aufrufe", "Aufrufe", "mdi:account-eye", True),
     ("lern_log", "KI-Lern-Protokoll", None, "mdi:brain", False),
     ("ki_justage_bodensattigung", "KI-Justage: Bodensättigung", "%", "mdi:water-percent", True),
@@ -36,6 +36,7 @@ SENSOREN = [
 ]
 
 GEFAHREN = ("glatteis", "uv", "waldbrand", "hitze", "spaetfrost")
+STUFE_ZAHL = {"GRUEN": 0, "GELB": 1, "ORANGE": 2, "ROT": 3}
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
@@ -79,7 +80,7 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
             "modell_check": d["modell_check"], "aktualisiert": d["aktualisiert"],
             "plausi": (d.get("plausi") or {}).get("stufe"),
             "besucher": d.get("besucher"),
-            **{k: ((d.get("gefahren_check") or {}).get(k) or {}).get("stufe") for k in GEFAHREN}
+            **{k: STUFE_ZAHL.get(((d.get("gefahren_check") or {}).get(k) or {}).get("stufe")) for k in GEFAHREN}
         }
         return m.get(self._key)
 
@@ -89,7 +90,8 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
             pl = self.coordinator.data.get("plausi") or {}
             return {"text": pl.get("text", ""), **{x["check"]: f"{x['stufe']}: {x['text']}" for x in pl.get("pruefungen", [])}}
         if self._key in GEFAHREN and self.coordinator.data:
-            return {"text": (((self.coordinator.data.get("gefahren_check") or {}).get(self._key)) or {}).get("text", "")}
+            g = ((self.coordinator.data.get("gefahren_check") or {}).get(self._key)) or {}
+            return {"stufe": g.get("stufe", ""), "text": g.get("text", ""), "skala": "0 = Grün, 1 = Gelb, 2 = Orange, 3 = Rot"}
         if self._key == "lern_log" and self.coordinator.data:
             return {"details": (self.coordinator.data.get("lern_log") or {}).get("raw_output", "")}
         return None
