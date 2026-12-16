@@ -87,3 +87,6 @@
 * Meldungsarchiv nur einmal pro Lauf (kein GRÜN/GELB-Flattern mehr).
 * Echte DWD-Station Weihenstephan über Bright Sky (`status.station`), alle Messkanäle je Punkt + Koordinaten in `trichter_vergleich`/`koordinaten`.
 * Nachttraining 03:00 jetzt wirklich eingeplant, Doppelstart-Sperre 30 min.
+* Stufe ORANGE (Michael 16.12.): Waldbrand Stufe 4–5, Hitze ≥ 35 °C (vorher ROT ab 34 °C), UV ≥ 8 nur Kachel. Eine leise Telegram-Nachricht beim Eintritt, keine Serie/kein Wecker. Waldbrand/Hitze nie ROT. Spätfrost ≤ −2 °C jetzt GELB (vorher wirkungslos).
+* Nachttraining 03:00 nur bei Schalter „KI-Auto-Lernmodus“ an. Alte YAML-Automation „Nächtliches Auto-Training“ (falsche Entity) löschen.
+* Open-Meteo: zweiter Versuch nach 3 s bei 503/Timeout. MIT-Lizenz in beiden Repos.

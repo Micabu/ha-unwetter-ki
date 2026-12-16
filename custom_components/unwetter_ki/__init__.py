@@ -60,21 +60,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(async_track_time_interval(hass, _poll_tg, timedelta(seconds=30)))
     # Nächtliches Neutraining 03:00 (stand in Doku/README, war aber nirgends eingeplant)
     async def _nachttraining(_now):
+        if not settings.get("auto_lernen", False):
+            return  # Schalter "KI-Auto-Lernmodus" aus
         from . import trainer
         await hass.async_add_executor_job(trainer.run_pipeline_in_background)
     entry.async_on_unload(async_track_time_change(hass, _nachttraining, hour=3, minute=0, second=0))
     return True
 
-def _get_json(url, params=None, timeout=15):
-    """FIX K3: Ein API-Fehler (Timeout, HTTP-Fehler, kaputtes JSON) liefert {} statt den ganzen Lauf abzubrechen."""
-    try:
-        r = requests.get(url, params=params, timeout=timeout)
-        r.raise_for_status()
-        data = r.json()
-        return data if isinstance(data, dict) else {}
-    except Exception as e:
-        _LOGGER.warning("API-Ausfall %s: %s", url.split("/")[2] if "//" in url else url, e)
-        return {}
+def _get_json(url, params=None, timeout=15, versuche=2):
+    """FIX K3: Ein API-Fehler (Timeout, HTTP-Fehler, kaputtes JSON) liefert {} statt den ganzen Lauf abzubrechen.
+    Kurze Störungen (503/Timeout, im HA-Log 16.12. gesehen) bekommen nach 3 s einen zweiten Versuch."""
+    for n in range(versuche):
+        try:
+            r = requests.get(url, params=params, timeout=timeout)
+            if r.status_code >= 500 and n + 1 < versuche:
+                time.sleep(3); continue
+            r.raise_for_status()
+            data = r.json()
+            return data if isinstance(data, dict) else {}
+        except (requests.Timeout, requests.ConnectionError) as e:
+            if n + 1 < versuche:
+                time.sleep(3); continue
+            _LOGGER.warning("API-Ausfall %s: %s", url.split("/")[2] if "//" in url else url, e)
+        except Exception as e:
+            _LOGGER.warning("API-Ausfall %s: %s", url.split("/")[2] if "//" in url else url, e)
+            break
+    return {}
 
 def _lade_json(pfad, default):
     """FIX K3: Kaputte/fehlende Status-Dateien dürfen den Lauf nicht abbrechen."""
@@ -459,20 +470,26 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     dwd_gl = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["GLATTEIS","GLÄTTE","EISREGEN","SCHNEE"]) for x in dwd)
     glatt = "ROT" if (dwd_gl or (-1.5<=t_akt<=0.5 and (max_1h>=1.5 or max_r3h>=3.0))) else ("GELB" if (tmin_v<=0.5 and (max_r3h>=0.2 or abs(t_akt-tp_v)<=1.2 or front_6h>=0.3)) else "GRUEN")
     gl_txt = "Akute Glatteis-/Eisregengefahr" if glatt=="ROT" else ("Reif- & Überfrierungsglätte möglich" if glatt=="GELB" else "Kein Glatteisrisiko")
-    uv_l = ("Extrem (11+)","ROT") if uv_v>=11 else (("Sehr hoch (8-10)","ROT") if uv_v>=8 else (("Hoch (6-7)","GELB") if uv_v>=6 else (("Mäßig (3-5)","GELB") if uv_v>=3 else ("Niedrig (0-2)","GRUEN"))))
+    uv_l = ("Extrem (11+)","ORANGE") if uv_v>=11 else (("Sehr hoch (8-10)","ORANGE") if uv_v>=8 else (("Hoch (6-7)","GELB") if uv_v>=6 else (("Mäßig (3-5)","GELB") if uv_v>=3 else ("Niedrig (0-2)","GRUEN"))))
     wb_p = (2 if trock_d>=10 else (1 if trock_d>=5 else 0)) + (2 if max_saett<=25 else (1 if max_saett<=40 else 0)) + (1 if t_akt>=27 else 0) + (1 if max_boeen>=35 else 0)
-    wb_l = ("Stufe 5 · Sehr hoch","ROT") if wb_p>=5 else (("Stufe 4 · Hoch","ROT") if wb_p>=4 else (("Stufe 3 · Mittel","GELB") if wb_p>=3 else (("Stufe 2 · Gering","GELB") if wb_p>=2 else ("Stufe 1 · Sehr gering","GRUEN"))))
-    hitze = "ROT" if t_akt>=34 else ("GELB" if t_akt>=30 else "GRUEN")
+    # Waldbrand/Hitze/UV nie ROT (kein Weckalarm), höchstens ORANGE = Vorwarnung (Michael 16.12.)
+    wb_l = ("Stufe 5 · Sehr hoch","ORANGE") if wb_p>=5 else (("Stufe 4 · Hoch","ORANGE") if wb_p>=4 else (("Stufe 3 · Mittel","GELB") if wb_p>=3 else (("Stufe 2 · Gering","GRUEN") if wb_p>=2 else ("Stufe 1 · Sehr gering","GRUEN"))))
+    hitze = "ORANGE" if t_akt>=35 else ("GELB" if t_akt>=30 else "GRUEN")
     frost_sp = ("ROT" if tmin_v<=-2.0 else ("GELB" if tmin_v<=1.0 else "GRUEN")) if jetzt.month in [4,5,6,7,8,9,10] else "GRUEN"
-    if glatt=="ROT" or wb_l[1]=="ROT" or hitze=="ROT": 
+    if glatt=="ROT": 
         ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
         if glatt=="ROT": begr = f"Glatteis-Alarm: Akute Glatteis-/Eisregengefahr bei {t_akt}°C und Niederschlag ({max_r3h}mm/3h)!"
-    elif (glatt=="GELB" or wb_l[1]=="GELB" or hitze=="GELB" or frost_sp=="GELB") and ampel=="GRUEN": 
+    elif (wb_l[1]=="ORANGE" or hitze=="ORANGE") and ampel in ("GRUEN", "GELB"):
+        ampel, titel = "ORANGE", "VORWARNUNG"
+        teile = ([f"Waldbrandgefahr {wb_l[0]} ({trock_d} Tage trocken, Boden {max_saett}%)"] if wb_l[1]=="ORANGE" else []) + ([f"Hitze {t_akt}°C"] if hitze=="ORANGE" else [])
+        vorw = "Vorwarnung: " + " und ".join(teile) + ". Kein Unwetteralarm – bitte vorsichtig sein (kein offenes Feuer, viel trinken)."
+        begr = vorw if "Alles im grünen Bereich" in begr else f"{vorw} {begr}"
+    elif (glatt=="GELB" or wb_l[1]=="GELB" or hitze=="GELB" or frost_sp in ("GELB", "ROT")) and ampel=="GRUEN": 
         ampel, titel = "GELB", "KI-VORALARM / AUFMERKSAMKEIT"
 
     # Text-Korrektur: Wenn die Ampel im Nachhinein auf Gelb/Rot gesetzt wurde, Text anpassen
     if ampel != "GRUEN" and "Alles im grünen Bereich" in begr:
-        if frost_sp == "GELB":
+        if frost_sp in ("GELB", "ROT"):
             begr = f"Spätfrost-Hinweis: Tiefstwert bis {tmin_v}°C erwartet. Bitte empfindliche Pflanzen schützen."
         elif glatt == "GELB":
             begr = f"Glättegefahr: Temperaturen um {t_akt}°C bei feuchter Witterung. Bitte Vorsicht auf Straßen und Gehwegen."

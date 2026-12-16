@@ -60,10 +60,10 @@ def _stunden():
     return [start + pd.Timedelta(hours=i) for i in range(48 + 7 * 24)]
 
 
-def open_meteo(cape=0.0, regen=0.0, boden=0.30):
+def open_meteo(cape=0.0, regen=0.0, boden=0.30, temp=15.0):
     t = _stunden()
     n = len(t)
-    h = {"time": [x.strftime("%Y-%m-%dT%H:%M") for x in t], "temperature_2m": [15.0] * n, "dew_point_2m": [10.0] * n,
+    h = {"time": [x.strftime("%Y-%m-%dT%H:%M") for x in t], "temperature_2m": [temp] * n, "dew_point_2m": [10.0] * n,
          "precipitation": [regen] * n, "soil_moisture_0_to_7cm": [boden] * n, "soil_moisture_7_to_28cm": [0.30] * n,
          "wind_speed_10m": [10.0] * n, "wind_direction_10m": [270.0] * n, "wind_gusts_10m": [30.0] * n, "cape": [cape] * n,
          "uv_index": [2.0] * n, "et0_fao_evapotranspiration": [0.1] * n, "precipitation_probability": [20] * n,
@@ -129,7 +129,7 @@ def station():
             "sources": [{"id": 7, "station_name": "Weihenstephan", "dwd_station_id": "05404", "lat": 48.40, "lon": 11.69, "distance": 300}]}
 
 
-def make_get(om="ok", bs="ok", cape=0.0, regen=0.0, boden=0.30, radar=None, icon_jetzt=None, eps_nass=None, st=False):
+def make_get(om="ok", bs="ok", cape=0.0, regen=0.0, boden=0.30, radar=None, icon_jetzt=None, eps_nass=None, st=False, temp=15.0):
     """om/bs: 'ok' | 'down' (Exception) | 'http500' | 'html' (kein JSON)."""
     def fehler(art):
         if art == "down":
@@ -144,7 +144,7 @@ def make_get(om="ok", bs="ok", cape=0.0, regen=0.0, boden=0.30, radar=None, icon
                 return Resp(ensemble(eps_nass) if eps_nass is not None else {"hourly": {}})
             if params and "models" in params:
                 return Resp(modelle(icon_jetzt) if icon_jetzt is not None else {"hourly": {}})
-            return Resp(open_meteo(cape, regen, boden))
+            return Resp(open_meteo(cape, regen, boden, temp))
         if "brightsky" in url and "/weather" in url:
             return fehler(bs) if bs != "ok" else Resp(brightsky())
         if "brightsky" in url and "current_weather" in url:
@@ -339,3 +339,16 @@ class TestV250(Basis):
         with mock.patch("subprocess.Popen") as po:
             trainer.run_pipeline_in_background(); trainer.run_pipeline_in_background()
         self.assertEqual(po.call_count, 1)
+
+    def test_hitze_orange_ohne_alarmserie(self):
+        d = self.lauf(temp=36.0)
+        self.assertEqual(d["ampel"], "ORANGE")
+        self.assertEqual(d["gefahren_check"]["hitze"]["stufe"], "ORANGE")
+        tg = [p for p in self.posts if p and "text" in p]
+        self.assertEqual(len(tg), 1)
+        self.assertTrue(tg[0]["disable_notification"])
+        self.lauf(temp=36.0)  # zweiter Lauf: keine weitere Nachricht
+        self.assertEqual(len([p for p in self.posts if p and "text" in p]), 1)
+
+    def test_hitze_34_nur_gelb(self):
+        self.assertEqual(self.lauf(temp=34.0)["ampel"], "GELB")

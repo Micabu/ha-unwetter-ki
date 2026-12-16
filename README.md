@@ -19,6 +19,7 @@ Um gegenseitige Feature-Verwässerung zu vermeiden, nutzt das System drei spezia
 
 ### 3. KI-Guardrails, Alarmierung & 24/7-Ausfallsicherheit
 - **Bodenphysik-Guardrails:** Dynamische Absenkung der Flutschwellen bei gesättigtem (> 80 %), verkrustetem (< 22 %) oder gefrorenem Boden (<= 0 °C); saisonaler Spätfrost-Check (April–Oktober).
+- **Stufe ORANGE (Vorwarnung, ab v2.5.0):** Waldbrand Stufe 4–5 und Hitze ab 35 °C lösen keinen Alarm aus, sondern eine einzelne leise Telegram-Nachricht. Flut, Sturm, Hagel und Glatteis bleiben ROT.
 - **Wecker-Alarmierung:** 3-fache Telegram-Alarmserie bei ROT inklusive `@Benutzername`-Erwähnung (umgeht Gruppen-Stummschaltung) + optionalem kritischem Push über die Home Assistant Companion App.
 - **24/7-Schutz:** Automatischer BrightSky-Fallback bei Open-Meteo-Ausfall + externer Dead-Man's-Switch (Heartbeat-Ping, z. B. Healthchecks.io).
 
@@ -26,3 +27,7 @@ Um gegenseitige Feature-Verwässerung zu vermeiden, nutzt das System drei spezia
 1. **HACS** → **Integrationen** → Drei Punkte oben rechts → **Benutzerdefinierte Repositories**.
 2. Repository `Micabu/ha-unwetter-ki` (Kategorie: **Integration**) hinzufügen, herunterladen und Home Assistant neu starten.
 3. Unter **Einstellungen → Geräte & Dienste → + Integration hinzufügen** nach **„Unwetter- & Flut-KI Wächter“** suchen.
+
+
+## Lizenz
+MIT-Lizenz, siehe [LICENSE](LICENSE). Der Code darf genutzt und angepasst werden, der Urheberhinweis muss erhalten bleiben. Keine Gewähr.

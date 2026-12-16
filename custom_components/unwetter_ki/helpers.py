@@ -34,10 +34,10 @@ def _atomic_json_write(filepath, data):
     except Exception as err:
         _LOGGER.error(f"Fehler beim Schreiben von {filepath}: {err}")
 
-def sende_telegram(cfg, text, reply_markup=None):
+def sende_telegram(cfg, text, reply_markup=None, leise=False):
     tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
     if tok and cid:
-        payload = {"chat_id": cid, "text": text, "parse_mode": "HTML"}
+        payload = {"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_notification": bool(leise)}
         if reply_markup: payload["reply_markup"] = reply_markup
         try:
             requests.post(f"{TG_BASE}{tok}/sendMessage", json=payload, timeout=10).raise_for_status()
@@ -74,6 +74,14 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
         # FIX K2: Test-Alarm ändert den Alarm-Zustand nicht -> keine Entwarnung 10 min später,
         # die den Zustand zurücksetzt und den nächsten Test-Alarm freigibt
         st = {"active": False}
+    # ORANGE = Vorwarnung (Waldbrand/Hitze): EINE leise Nachricht beim Eintritt, keine Serie, kein Wecker
+    if ampel == "ORANGE" and not st.get("orange"):
+        sende_telegram(cfg, f"🟠 <b>VORWARNUNG ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n<i>Kein Unwetteralarm, nur zur Information.</i>", leise=True)
+        st["orange"] = True
+        _atomic_json_write(st_f, st)
+    elif ampel != "ORANGE" and st.get("orange"):
+        st["orange"] = False
+        _atomic_json_write(st_f, st)
     if ampel == "ROT":
         eskalation = (typ == "FLUT" and st.get("typ") != "FLUT") or (r3h >= st.get("r3h", 0) + 5.0)
         if not st.get("active") or (now - st.get("last_ts", 0) > 3600) or eskalation:
