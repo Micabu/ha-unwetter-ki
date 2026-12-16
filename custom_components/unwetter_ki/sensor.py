@@ -1,5 +1,5 @@
 import json
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorEntity, SensorStateClass, SensorDeviceClass
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN, CONF_ORT
 
@@ -19,6 +19,14 @@ SENSOREN = [
     ("modell_check", "Wettermodell-Abgleich", None, "mdi:weather-cloudy-clock", False),
     ("aktualisiert", "Letztes KI-Update (Watchdog)", None, "mdi:clock-check", False),
     ("plausi", "Plausibilitäts-Check (Kontrolllicht)", None, "mdi:check-decagram", False),
+    ("glatteis", "Glätte-Gefahr", None, "mdi:snowflake-alert", True),
+    ("uv", "UV-Belastung", None, "mdi:white-balance-sunny", True),
+    ("waldbrand", "Waldbrand-Gefahr", None, "mdi:pine-tree-fire", True),
+    ("hitze", "Hitze", None, "mdi:thermometer-high", True),
+    ("spaetfrost", "Spätfrost", None, "mdi:snowflake-thermometer", True),
+    ("temperatur", "Temperatur (Messung)", "°C", "mdi:thermometer", True),
+    ("uv_index", "UV-Index (heute max.)", "UV", "mdi:sun-wireless", True),
+    ("besucher", "Webseiten-Aufrufe", "Aufrufe", "mdi:account-eye", True),
     ("lern_log", "KI-Lern-Protokoll", None, "mdi:brain", False),
     ("ki_justage_bodensattigung", "KI-Justage: Bodensättigung", "%", "mdi:water-percent", True),
     ("ki_justage_boden_verkrustung", "KI-Justage: Boden-Verkrustung", "%", "mdi:landslide", True),
@@ -28,6 +36,9 @@ SENSOREN = [
     ("ki_justage_sturm_hinweis", "KI-Justage: Sturm-Hinweis", "km/h", "mdi:weather-windy", True),
     ("ki_justage_sturm_alarm", "KI-Justage: Sturm-Alarm", "km/h", "mdi:windsock", True),
 ]
+
+GEFAHREN = ("glatteis", "uv", "waldbrand", "hitze", "spaetfrost")
+STUFE_ZAHL = {"GRUEN": 0, "GELB": 1, "ORANGE": 2, "ROT": 3}
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
@@ -42,7 +53,8 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_native_unit_of_measurement = unit
         self._attr_icon = icon
-        if is_stat: self._attr_state_class = SensorStateClass.MEASUREMENT
+        if key == "temperatur": self._attr_device_class = SensorDeviceClass.TEMPERATURE
+        if is_stat: self._attr_state_class = SensorStateClass.TOTAL_INCREASING if key == "besucher" else SensorStateClass.MEASUREMENT
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": f"Unwetter-KI ({entry.data[CONF_ORT]})", "manufacturer": "Micabu KI"}
 
     @property
@@ -69,7 +81,11 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
             "boeen": sp["max_boeen_kmh"], "bodensaettigung": sp["bodensaettigung_prozent"],
             "regen_dauer": sp["regen_dauer_std"], "regen_3h": sp["regen_3h_mm"],
             "modell_check": d["modell_check"], "aktualisiert": d["aktualisiert"],
-            "plausi": (d.get("plausi") or {}).get("stufe")
+            "plausi": (d.get("plausi") or {}).get("stufe"),
+            "besucher": d.get("besucher"),
+            "temperatur": (d.get("station") or {}).get("temp") if (d.get("station") or {}).get("temp") is not None else (d.get("agrar") or {}).get("temp"),
+            "uv_index": (d.get("agrar") or {}).get("uv"),
+            **{k: STUFE_ZAHL.get(((d.get("gefahren_check") or {}).get(k) or {}).get("stufe")) for k in GEFAHREN}
         }
         return m.get(self._key)
 
@@ -78,6 +94,14 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
         if self._key == "plausi" and self.coordinator.data:
             pl = self.coordinator.data.get("plausi") or {}
             return {"text": pl.get("text", ""), **{x["check"]: f"{x['stufe']}: {x['text']}" for x in pl.get("pruefungen", [])}}
+        if self._key == "temperatur" and self.coordinator.data:
+            st = self.coordinator.data.get("station") or {}
+            return {"quelle": f"DWD-Station {st.get('name', 'Weihenstephan')}" if st.get("temp") is not None else "Wettermodell (Station nicht erreichbar)"}
+        if self._key == "uv_index":
+            return {"quelle": "Open-Meteo Vorhersage, Tageshöchstwert (keine UV-Messstation in der Nähe)"}
+        if self._key in GEFAHREN and self.coordinator.data:
+            g = ((self.coordinator.data.get("gefahren_check") or {}).get(self._key)) or {}
+            return {"stufe": g.get("stufe", ""), "text": g.get("text", ""), "skala": "0 = Grün, 1 = Gelb, 2 = Orange, 3 = Rot"}
         if self._key == "lern_log" and self.coordinator.data:
             return {"details": (self.coordinator.data.get("lern_log") or {}).get("raw_output", "")}
         return None

@@ -1,4 +1,4 @@
-# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v2.6.0)
+# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v2.7.2)
 
 ## 1. Strikte Arbeitsregeln (Unbedingt einhalten!)
 * **Code-Limit:** Terminal-Blöcke maximal 15–30 Zeilen lang (längere Blöcke schneidet der Browser ab).
@@ -93,3 +93,10 @@
 
 ## v2.6.0 (16.12.2026) – Kontrolllicht
 * `status.plausi` + Sensor „Plausibilitäts-Check (Kontrolllicht)“: GRÜN/GELB/ROT. Prüft Punkte (9/5), Radar, Stationsalter, Temperatur Modell vs. Station (GELB ≥ 5 °C, ROT ≥ 8 °C), Druck (≥ 5 hPa), Regen gemessen aber Modell/Radar trocken, Böen. Ändert die Ampel nicht.
+
+## v2.7.0 (16.12.2026) – Gefahren-Sensoren & Aufrufzähler
+* Neue Sensoren aus `gefahren_check`: Glätte-Gefahr, UV-Belastung, Waldbrand-Gefahr, Hitze, Spätfrost (Zustand GRUEN/GELB/ORANGE/ROT, Attribut `text`).
+* Sensor „Webseiten-Aufrufe“ (abacus-Zähler, nur lesen, `total_increasing`), auch als `status.besucher`.
+* Dashboard v3.1 (Glas-Design, Mushroom/card-mod/mini-graph/weather-radar): `dashboard_v3.yaml`.
+* v2.7.1: Gefahren-Sensoren liefern Zahl 0–3 (Grün/Gelb/Orange/Rot, für Diagramme/Statistik), Klartext in Attributen `stufe`/`text`. Neuer Select „Diagramm-Zeitraum“ (Stunde/Tag/Woche/Monat/Jahr, löst keinen KI-Lauf aus). Dashboard v3.2: Lage als Seitenleisten-Ansicht, rechts 5 Gefahren-Liniendiagramme mit Zeitraum-Wahl.
+* v2.7.2: Sensoren „Temperatur (Messung)“ (DWD-Station Weihenstephan, Fallback Modell) und „UV-Index (heute max.)“ (Open-Meteo-Vorhersage, keine Messstation). Dashboard v3.3: Hitze/UV zeigen Messwerte als Kurve.
