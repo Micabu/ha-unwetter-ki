@@ -482,7 +482,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     elif (wb_l[1]=="ORANGE" or hitze=="ORANGE") and ampel in ("GRUEN", "GELB"):
         ampel, titel = "ORANGE", "VORWARNUNG"
         teile = ([f"Waldbrandgefahr {wb_l[0]} ({trock_d} Tage trocken, Boden {max_saett}%)"] if wb_l[1]=="ORANGE" else []) + ([f"Hitze {t_akt}°C"] if hitze=="ORANGE" else [])
-        vorw = "Vorwarnung: " + " und ".join(teile) + ". Kein Unwetteralarm – bitte vorsichtig sein (kein offenes Feuer, viel trinken)."
+        vorw = "Vorwarnung: " + " und ".join(teile) + ". Kein Unwetteralarm."
         begr = vorw if "Alles im grünen Bereich" in begr else f"{vorw} {begr}"
     elif (glatt=="GELB" or wb_l[1]=="GELB" or hitze=="GELB" or frost_sp in ("GELB", "ROT")) and ampel=="GRUEN": 
         ampel, titel = "GELB", "KI-VORALARM / AUFMERKSAMKEIT"
