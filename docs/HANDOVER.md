@@ -100,3 +100,4 @@
 * Dashboard v3.1 (Glas-Design, Mushroom/card-mod/mini-graph/weather-radar): `dashboard_v3.yaml`.
 * v2.7.1: Gefahren-Sensoren liefern Zahl 0–3 (Grün/Gelb/Orange/Rot, für Diagramme/Statistik), Klartext in Attributen `stufe`/`text`. Neuer Select „Diagramm-Zeitraum“ (Stunde/Tag/Woche/Monat/Jahr, löst keinen KI-Lauf aus). Dashboard v3.2: Lage als Seitenleisten-Ansicht, rechts 5 Gefahren-Liniendiagramme mit Zeitraum-Wahl.
 * v2.7.2: Sensoren „Temperatur (Messung)“ (DWD-Station Weihenstephan, Fallback Modell) und „UV-Index (heute max.)“ (Open-Meteo-Vorhersage, keine Messstation). Dashboard v3.3: Hitze/UV zeigen Messwerte als Kurve.
+* v2.7.3 (17.12.2026): DWD-Schneefall/Glätte nur noch GELB, ROT nur bei Glatteis/Eisregen (DWD) oder Regen bei -1,5 bis 0,5 °C (Michael-Entscheidung). Glätte-Text nennt jetzt den erwarteten Tiefstwert statt der aktuellen Temperatur.
