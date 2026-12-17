@@ -1,4 +1,4 @@
-import logging, base64, json, os, time, tempfile, shutil, threading
+import logging, base64, json, os, re, time, tempfile, shutil, threading
 from datetime import datetime, timedelta
 import requests
 from .const import DATEN_DIR, DATEN_DATEIEN, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY
@@ -167,3 +167,45 @@ def poll_telegram_feedback(cfg):
         _atomic_json_write(off_f, {"offset": offset})
     except Exception as err:
         _LOGGER.debug(f"Telegram Poll Hinweis: {err}")
+
+# --- v2.7.4: Lern-Archiv (ein Eintrag pro Tag, für die Webseite) ---
+LERN_ARCHIV_MAX = 400
+_RE_AUC = re.compile(r"(Flut|Sturm|Hagel)\D{0,6}AUC (\d\.\d+)")
+_RE_TAGE = re.compile(r"(\d+) Tage, (\d+) kritisch, AUC (\d\.\d+)")
+
+def lern_eintrag(lern_log, justage, mos, datum):
+    """Kompakter Tages-Schnappschuss: Modellgüte, Flut-Tage, Schwellen, MOS-Trefferquote, Gewichte."""
+    raw, info = (lern_log or {}).get("raw_output", ""), (lern_log or {}).get("info", "")
+    auc = {k.lower(): float(v) for k, v in _RE_AUC.findall(raw)}
+    m = _RE_TAGE.search(raw)
+    if m:
+        auc.setdefault("flut", float(m.group(3)))
+    mos = mos or {}
+    return {
+        "d": datum, "info": info, "auc": auc,
+        "tage": int(m.group(1)) if m else None, "krit": int(m.group(2)) if m else None,
+        "j": {k: v for k, v in (justage or {}).items() if isinstance(v, (int, float))},
+        "mos": mos.get("treffer_quote") or {}, "bias": mos.get("bias") or {}, "w": mos.get("modell_gewichte") or {},
+    }
+
+def lern_archiv_fortschreiben(lern_log, justage, mos):
+    """Hängt pro Kalendertag einen Eintrag an (gleicher Tag = überschreiben). Gibt die Liste zurück."""
+    pfad = os.path.join(DATEN_DIR, "lern_archiv.json")
+    try:
+        archiv = json.load(open(pfad, encoding="utf-8"))
+        if not isinstance(archiv, list): archiv = []
+    except Exception:
+        archiv = []
+    neu = lern_eintrag(lern_log, justage, mos, datetime.now().strftime("%Y-%m-%d"))
+    if archiv and archiv[-1].get("d") == neu["d"]:
+        if archiv[-1] == neu: return archiv
+        archiv[-1] = neu
+    else:
+        archiv.append(neu)
+    archiv = archiv[-LERN_ARCHIV_MAX:]
+    try:
+        os.makedirs(DATEN_DIR, exist_ok=True)
+        _atomic_json_write(pfad, archiv)
+    except Exception as err:
+        _LOGGER.error("Lern-Archiv nicht gespeichert: %s", err)
+    return archiv
