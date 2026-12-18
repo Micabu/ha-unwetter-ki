@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.event import async_track_time_interval, async_track_time_change
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
-from . import ki_modell
+from . import ki_modell, waechter
 from .database import log_live_observation
 from .helpers import daten_pfad, migriere_daten, sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback, lern_archiv_fortschreiben
 
@@ -65,6 +65,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         from . import trainer
         await hass.async_add_executor_job(trainer.run_pipeline_in_background)
     entry.async_on_unload(async_track_time_change(hass, _nachttraining, hour=3, minute=0, second=0))
+    # v2.8.0 Wächter-KI: täglicher Prüfbericht 06:05 (gestern), Modellgewichte neu, leise Telegram-Kurzfassung
+    hass.data[DOMAIN][entry.entry_id]["archiv_bericht"] = await hass.async_add_executor_job(waechter.lade_archiv_bericht, None)
+    async def _waechter_tag(_now):
+        nutzer = {"icon_d2": settings.get("gewicht_icon", 70), "ecmwf_ifs025": settings.get("gewicht_ecmwf", 20), "gfs_seamless": settings.get("gewicht_gfs", 10)}
+        schw = {k: settings.get(k) for k in ("regen_1h_alarm", "regen_alarm", "sturm_hinweis", "sturm_alarm")}
+        try:
+            b = await hass.async_add_executor_job(waechter.tagesjob, nutzer, schw)
+            hass.data[DOMAIN][entry.entry_id]["archiv_bericht"] = await hass.async_add_executor_job(waechter.lade_archiv_bericht, None)
+            coordinator.async_update_listeners()
+            if settings.get("waechter_telegram", True):
+                txt = f"🛡️ <b>Wächter-KI Prüfbericht {b['datum'][8:10]}.{b['datum'][5:7]}.</b>\nNote {b['note']}/100 ({b['stufe']})\n" + "\n".join(f"• {x}" for x in b["punkte"][:3])
+                await hass.async_add_executor_job(sende_telegram, entry.data, txt, None, True)
+        except Exception as err:
+            _LOGGER.error("Wächter-Tagesbericht: %s", err)
+    entry.async_on_unload(async_track_time_change(hass, _waechter_tag, hour=6, minute=5, second=0))
     return True
 
 def _get_json(url, params=None, timeout=15, versuche=2):
@@ -291,7 +306,20 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     # FIX K4: live_data/radar_ok/Heimwerte vor der Schleife anlegen (Brightsky liefert kein "current")
     live_data = {}
     # Radar einmal für alle Nah-Punkte (Fernring nur Modelle)
-    radar_mm, radar_ok = _get_radar_punkte({n: ll for n, ll in punkte.items() if not n.startswith("Fern")})
+    # v2.8.0: DWD-Radar RV über Bright Sky (alle 5 min + Vorschau 2 h), Rückfall auf RW-Stundenprodukt
+    ausreisser = []
+    nah = {n: ll for n, ll in punkte.items() if not n.startswith("Fern")}
+    radar_mm, radar_ok, radar_vorschau = waechter.radar_brightsky(nah)
+    radar_quelle = "DWD-Radar RV (5 Minuten, Bright Sky)"
+    if not radar_ok:
+        radar_mm, radar_ok = _get_radar_punkte(nah)
+        radar_vorschau, radar_quelle = {}, "DWD-Radar RW (stündlich)"
+    radar_mm = {n: (waechter.begrenze(v, "regen", ausreisser, f"Radar {n}") or 0.0) for n, v in radar_mm.items()}
+    # v2.8.0: Modellgewichte aus Treffsicherheit gegen die DWD-Station (Schalter "Wächter-KI gewichtet Wettermodelle")
+    wg = waechter.lade_gewichte() if settings.get("waechter_gewichte", True) else {}
+    if (wg.get("anteil_messung_pct") or 0) > 0:
+        settings["gewicht_icon"], settings["gewicht_ecmwf"], settings["gewicht_gfs"] = (wg["gewichte"][m] for m in waechter.MODELLE)
+    arch_serien, arch_idx, heim_feat = None, 0, {}
     home_press_now, home_press_3h, home_wind_now = 1013.0, 1013.0, 0.0
     jetzt = pd.Timestamp.now().floor("h")
     for name, (plat, plon) in punkte.items():
@@ -315,7 +343,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         t = pd.to_datetime(h["time"])
         # Nur exakter Name: vorher füllte "precipitation_probability" (%) Lücken in "precipitation" (mm)
         col = lambda k: pd.to_numeric(pd.Series(h[k]), errors="coerce").ffill().bfill().fillna(0) if k in h else pd.Series([0.0]*len(t))
-        p, b1, b2, temp, dew = col("precipitation"), col("soil_moisture_0_to_7cm"), col("soil_moisture_7_to_28cm"), col("temperature_2m"), col("dew_point_2m")
+        p, b1, b2, temp, dew = col("precipitation").clip(0, 150), col("soil_moisture_0_to_7cm"), col("soil_moisture_7_to_28cm"), col("temperature_2m"), col("dew_point_2m")
         w_spd, w_dir, w_gst, cape, uv, et0 = col("wind_speed_10m"), col("wind_direction_10m"), col("wind_gusts_10m"), col("cape"), col("uv_index"), col("et0_fao_evapotranspiration")
 
         # FIX K3: Modell-/Ensemble-Abruf darf fehlen -> Fallback auf Hauptserie p bzw. eps_prob = 0
@@ -354,6 +382,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
 
         if name == cfg_entry[CONF_ORT]:
             mod_detail = m_werte
+            arch_serien, arch_idx = {"t": t, "icon_d2": p_icon, "ecmwf_ifs025": p_ecmwf, "gfs_seamless": p_gfs, "temp": temp, "boeen": w_gst, "druck": col("pressure_msl")}, idx_now
             # FIX K4 (+M5): Druck/Wind von Sünzhausen merken statt col/idx_now der letzten Schleifenrunde
             _pr, _ws = col("pressure_msl"), col("wind_speed_10m")
             home_press_now, home_press_3h, home_wind_now = float(_pr.iloc[idx_now]), float(_pr.iloc[max(0, idx_now-3)]), float(_ws.iloc[idx_now])
@@ -371,6 +400,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             }
             try: mos_data = json.load(open("/config/.storage/unwetter_ki_mos.json", encoding="utf-8"))
             except Exception: mos_data = {"bias": {}, "treffer_quote": {}}
+            if (wg.get("anteil_messung_pct") or 0) > 0:
+                mos_data = {**mos_data, "bias": wg["bias"], "modell_gewichte": wg["gewichte"], "quelle": "DWD-Station Weihenstephan"}
             press_all, rh_all, pprob_all = col("pressure_msl"), col("relative_humidity_2m"), col("precipitation_probability")
             sun = col("sunshine_duration")
             # Kalendertage (00-24 Uhr) statt rollender 24-h-Blöcke ab der aktuellen Stunde
@@ -428,6 +459,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                     log_live_observation(t[idx_now].strftime("%Y-%m-%dT%H:00"), name, float(p.iloc[idx_now]), sm_0, sm_7, float(p_icon.iloc[idx_now]), float(p_ecmwf.iloc[idx_now]), float(p_gfs.iloc[idx_now]), float(w_gst.iloc[idx_now]), float(press.iloc[idx_now]))
                 except Exception: pass
                 feat_map = {"rain_1h": rain_1h_max, "rain_3h": rain_3h_max, "rain_6h": rain_6h_max, "rain_24h": float(forecast_max_24h.sum()), "soil_moisture_0": sm_0, "soil_moisture_7": sm_7, "runoff_index": runoff, "wind_gusts_max": gust_24h, "pressure_drop_3h": p_drop}
+                if name == cfg_entry[CONF_ORT]: heim_feat = dict(feat_map)
                 features = [feat_map.get(k, 0.0) for k in m.get("features", ["rain_1h", "rain_3h", "rain_6h", "soil_moisture_0", "soil_moisture_7", "runoff_index"])]
                 
                 z = m["intercept"] + sum(c * (val - mean) / scale for val, mean, scale, c in zip(features, m["mean"], m["scale"], m["coef"]))
@@ -469,6 +501,11 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     west_r = max((orte_erg[k].get("regen_3h_mm", 0) for k in orte_erg if k != cfg_entry[CONF_ORT]), default=0)
     suenz_r = orte_erg.get(cfg_entry[CONF_ORT], {}).get("regen_3h_mm", 0)
     max_1h = max((float(orte_erg[k].get("regen_1h_mm", 0)) for k in orte_erg), default=0)
+    # v2.8.0 Radar-Vorschau: Ist eine Regenzelle schon da (>= 5 mm/h), zählt die erwartete Stundensumme wie eine Messung.
+    nc60 = max((float(v.get("naechste_60min_mm", 0)) for v in radar_vorschau.values()), default=0.0)
+    if max(radar_mm.values(), default=0.0) >= 5.0:
+        max_1h = max(max_1h, nc60)
+    nc_gelb = nc60 >= 0.6 * settings["regen_1h_alarm"]
     t_akt, trock_d, front_6h = float(agrar.get("temp", 10)), int(agrar.get("trocken_tage", 0)), float(agrar.get("front_regen_6h", 0))
     auto_ki = "Aktiv" in settings.get("auto_ki", "Aktiv")
     voll = max_saett >= settings["boden_schwelle"]
@@ -492,7 +529,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     front_zieht_auf = (front_6h >= 6.0) or (west_r >= 8.0 and west_r > suenz_r + 2.5)
     ki_voralarm = nahe_grenze and front_zieht_auf
     rot = hang_flut or sturm_alarm or hagel_alarm or (max_risiko >= 80 and (max_r3h >= 8.0 or max_1h >= 5.0))
-    gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or dauer_gelb or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 70) or len(dwd) > 0
+    gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or dauer_gelb or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 70) or len(dwd) > 0 or nc_gelb
     ampel = "ROT" if rot else ("GELB" if gelb else "GRUEN")
     titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("KI-VORALARM / AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
     guard_info = f" (KI-Guardrail aktiv: Schwelle auf {eff_1h}mm/h & {eff_3h}mm/3h gesenkt)" if (auto_ki and extrem_boden and (eff_1h < settings["regen_1h_alarm"] or eff_3h < settings["regen_alarm"])) else ""
@@ -505,6 +542,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     elif rot: begr = f"KI-Unwetter-Warnung: Hohes ML-Risiko ({max_risiko}%) bei gesättigtem Boden ({max_saett}%) und einsetzendem Regen ({max_1h}mm/h, {max_r3h}mm/3h)."
     elif dauer_gelb and not ki_voralarm: begr = f"Dauerregen-Hinweis: {max_r24}mm in 24h bei vollem Boden ({max_saett}%). Pegel und Gräben im Blick behalten."
     elif ki_voralarm: begr = f"KI-Voralarm: Werte liegen knapp unter Grenzwert (Boden {max_saett}%, 1h {max_1h}mm, Böen {max_boeen}km/h) und es zieht eine weitere Front nach (+{front_6h}mm/6h, West {west_r}mm)."
+    elif nc_gelb and not rot: begr = f"Radar-Vorschau: In der nächsten Stunde bis {nc60} mm Regen erwartet, eine Regenzelle zieht heran. Gräben und Keller im Blick behalten."
     elif gelb and dwd: begr = f"Amtliche DWD-Warnung aktiv: {dwd[0]['headline']}"
     elif gelb: begr = f"Beobachtung: Erhöhte Werte (Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h). KI überwacht Frontenverlauf."
     else:
@@ -544,6 +582,11 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         else:
             begr = f"Erhöhte Aufmerksamkeit: Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h."
     # Meldungsarchiv nur EINMAL pro Lauf mit dem endgültigen Ergebnis füllen (vorher GRÜN+GELB im Wechsel)
+    analog = waechter.aehnliche_lagen(heim_feat, _lade_json(daten_pfad("gelernte_ereignisse.json"), [])) if heim_feat else {"anteil_pct": None, "text": "Keine Merkmale"}
+    hochgestuft = False
+    if settings.get("waechter_hochstufen", False) and ampel == "GRUEN" and (analog.get("anteil_pct") or 0) >= 40 and max(heim_feat.get("rain_24h", 0), max_r24) >= 10:
+        ampel, titel, hochgestuft = "GELB", "KI-VORALARM / AUFMERKSAMKEIT", True
+        begr = f"Wächter-KI: {analog['text']}. Erhöhte Aufmerksamkeit, obwohl die festen Grenzwerte noch nicht erreicht sind."
     meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
     h_txt = "Hitzewarnung" if hitze!="GRUEN" else "Normal"
     f_txt = "Frostgefahr" if frost_sp!="GRUEN" else "Kein Frost"
@@ -553,7 +596,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     if max_r3h >= 0.3 and ki_regen_prob < 65: ki_regen_prob = 75
     # --- LIVE DATEN SICHER LADEN ---
     # FIX K4: keine locals()-Konstrukte mehr, live_data ist immer ein Dict
-    l_rain = float(live_data.get("precipitation") or 0)
+    l_rain = waechter.begrenze(live_data.get("precipitation") or 0, "regen", ausreisser, "Regen jetzt") or 0.0
     l_temp = float(live_data.get("temperature_2m") or t_akt)
     l_press = float(live_data.get("pressure_msl") or home_press_now)
     l_wind = float(live_data.get("wind_speed_10m") or home_wind_now)
@@ -592,7 +635,19 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
 
     pegel_region, nachbar_warnungen = _get_hydro_und_umkreis(lat, lon)
     station = _get_station()
+    for k, art in (("temp", "temp"), ("taupunkt", "taupunkt"), ("druck", "druck"), ("boeen", "boeen"), ("wind", "wind"), ("regen_10min", "regen"), ("regen_60min", "regen")):
+        if station.get(k) is not None:
+            station[k] = waechter.begrenze(station[k], art, ausreisser, f"Station {k}")
     plausi = _plausi(station, orte_erg.get(cfg_entry[CONF_ORT], {}), radar_ok, radar_mm, len(orte_erg))
+    if ausreisser:
+        plausi["pruefungen"].append({"check": "Ausreißer", "stufe": "GELB", "text": "Unmögliche Werte aussortiert: " + ", ".join(ausreisser[:5])})
+        plausi["stufe"] = max((x["stufe"] for x in plausi["pruefungen"]), key=STUFEN.index)
+        plausi["text"] = "; ".join(x["text"] for x in plausi["pruefungen"] if x["stufe"] != "GRUEN")
+    schw = {k: settings[k] for k in ("regen_1h_alarm", "regen_alarm", "sturm_alarm", "sturm_hinweis")}
+    bew = waechter.bewerte_lauf(ampel, plausi["stufe"], radar_ok, station.get("temp") is not None, mod_detail, schw,
+                                {"max_1h": max_1h, "max_r3h": max_r3h, "max_boeen": max_boeen}, analog, len(ausreisser))
+    gew_jetzt = {"icon_d2": settings.get("gewicht_icon", 70), "ecmwf_ifs025": settings.get("gewicht_ecmwf", 20), "gfs_seamless": settings.get("gewicht_gfs", 10)}
+    bericht = waechter.lade_bericht()
     lern_log = _lade_json("/config/.storage/unwetter_ki_lern_log.json", {})
     ki_justage = _lade_json("/config/.storage/unwetter_ki_ki_justage.json", {})
     try: lern_archiv = lern_archiv_fortschreiben(lern_log, ki_justage, mos_data)
@@ -607,11 +662,26 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.7.5",
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.8.0",
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
-        "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv
+        "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
+        "radar_vorschau": radar_vorschau,
+        # Kurzfassung für Claudes Gegenprüfung (wird auf der Webseite nicht angezeigt)
+        "pruefbericht_kurz": {k: bericht.get(k) for k in ("datum", "note", "stufe", "punkte")} if bericht else {},
+        # Nur für Home Assistant, wird nicht hochgeladen (Michael 18.12.: Archiv nur in HA)
+        "_ha": {"vertrauen_pct": bew["vertrauen_pct"], "vertrauen_gruende": bew["gruende"], "zeugnis": bew["zeugnis"], "analog": analog,
+                "hochgestuft": hochgestuft, "radar_quelle": radar_quelle, "radar_vorschau_max_mm": nc60, "ausreisser": ausreisser,
+                "gewichte": gew_jetzt, "gewichte_info": wg, "bericht": bericht}
     }
-    github_upload(cfg_entry, status)
+    github_upload(cfg_entry, {k: v for k, v in status.items() if not k.startswith("_")})
+    try:
+        if arch_serien is not None:
+            waechter.archiviere(arch_serien, arch_idx, gew_jetzt, station,
+                                {"ampel": ampel, "begr": begr, "max_1h": max_1h, "max_r3h": max_r3h, "max_boeen": round(max_boeen, 1), "risiko": max_risiko,
+                                 "radar_heim": radar_mm.get(cfg_entry[CONF_ORT]), "radar_nc60": nc60, "plausi": plausi["stufe"], "ausreisser": len(ausreisser),
+                                 "vertrauen": bew["vertrauen_pct"], "analog": analog.get("anteil_pct"), "hochgestuft": hochgestuft})
+    except Exception as err:
+        _LOGGER.error("Wächter-Archiv: %s", err)
     alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
     _atomic_json_write("/config/.storage/unwetter_ki_heartbeat.json", {"last_run": time.time()})
     hb_url = (cfg_entry.get(CONF_HEARTBEAT_URL) or "").strip()

@@ -11,7 +11,11 @@ SWITCHES = [
     ("lock_regen_1h", "KI-Sperre: Starkregen 1h", "mdi:lock", False),
     ("lock_regen_3h", "KI-Sperre: Dauerregen 3h", "mdi:lock", False),
     ("lock_sturm_hinweis", "KI-Sperre: Sturm Hinweis", "mdi:lock", False),
-    ("lock_sturm_alarm", "KI-Sperre: Sturm Alarm", "mdi:lock", False)
+    ("lock_sturm_alarm", "KI-Sperre: Sturm Alarm", "mdi:lock", False),
+    # v2.8.0 Wächter-KI
+    ("waechter_gewichte", "Wächter-KI: Wettermodelle nach Treffsicherheit gewichten", "mdi:scale-balance", True),
+    ("waechter_hochstufen", "Wächter-KI: darf Ampel auf GELB hochstufen", "mdi:shield-alert", False),
+    ("waechter_telegram", "Wächter-KI: Tagesbericht per Telegram", "mdi:message-badge", True),
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):

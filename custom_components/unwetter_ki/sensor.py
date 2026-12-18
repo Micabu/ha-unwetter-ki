@@ -35,6 +35,14 @@ SENSOREN = [
     ("ki_justage_dauerregen_3h", "KI-Justage: Dauerregen 3h", "mm", "mdi:waves-arrow-up", True),
     ("ki_justage_sturm_hinweis", "KI-Justage: Sturm-Hinweis", "km/h", "mdi:weather-windy", True),
     ("ki_justage_sturm_alarm", "KI-Justage: Sturm-Alarm", "km/h", "mdi:windsock", True),
+    # v2.8.0 Wächter-KI (nur Home Assistant)
+    ("waechter_note", "Wächter-KI: Prüfnote (gestern)", "Punkte", "mdi:shield-check", True),
+    ("waechter_vertrauen", "Wächter-KI: Vertrauen in die Ampel", "%", "mdi:shield-half-full", True),
+    ("waechter_archiv", "Wächter-Archiv: Bericht", "Punkte", "mdi:archive-eye", False),
+    ("treffer_icon_d2", "Treffsicherheit ICON-D2 (30 Tage)", "%", "mdi:bullseye-arrow", True),
+    ("treffer_ecmwf_ifs025", "Treffsicherheit ECMWF (30 Tage)", "%", "mdi:bullseye-arrow", True),
+    ("treffer_gfs_seamless", "Treffsicherheit GFS (30 Tage)", "%", "mdi:bullseye-arrow", True),
+    ("radar_vorschau", "Radar-Vorschau nächste Stunde", "mm", "mdi:radar", True),
 ]
 
 GEFAHREN = ("glatteis", "uv", "waldbrand", "hitze", "spaetfrost")
@@ -42,12 +50,13 @@ STUFE_ZAHL = {"GRUEN": 0, "GELB": 1, "ORANGE": 2, "ROT": 3}
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    async_add_entities([UnwetterKiSensor(coord, entry, k, n, u, ic, st) for k, n, u, ic, st in SENSOREN])
+    data = hass.data[DOMAIN][entry.entry_id]
+    async_add_entities([UnwetterKiSensor(coord, entry, k, n, u, ic, st, data) for k, n, u, ic, st in SENSOREN])
 
 class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
-    def __init__(self, coordinator, entry, key, name, unit, icon, is_stat):
+    def __init__(self, coordinator, entry, key, name, unit, icon, is_stat, data=None):
         super().__init__(coordinator)
-        self._key = key
+        self._key, self._data = key, data if data is not None else {}
         self._attr_has_entity_name = True
         self._attr_name = name
         self._attr_unique_id = f"{entry.entry_id}_{key}"
@@ -72,6 +81,8 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
             return ki_data.get(key_map.get(self._key, ""), 0.0)
             if False:
                 return 0.0
+        if self._key.startswith(("waechter_", "treffer_", "radar_vorschau")):
+            return self._waechter_wert(d)
         g, sp, ag = d["gefahren_index"], d["spitzenwerte_trichter"], d.get("agrar", {})
         m = {
             "ampel": d["ampel"], "ki_entscheidung": (d.get("ki_begruendung") or "")[:250],
@@ -104,4 +115,38 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
             return {"stufe": g.get("stufe", ""), "text": g.get("text", ""), "skala": "0 = Grün, 1 = Gelb, 2 = Orange, 3 = Rot"}
         if self._key == "lern_log" and self.coordinator.data:
             return {"details": (self.coordinator.data.get("lern_log") or {}).get("raw_output", "")}
+        if self._key.startswith(("waechter_", "treffer_", "radar_vorschau")) and self.coordinator.data:
+            return self._waechter_attr(self.coordinator.data)
+        return None
+
+    # --- v2.8.0 Wächter-KI ---
+    def _waechter_wert(self, d):
+        w = d.get("_ha") or {}
+        b = w.get("bericht") or {}
+        if self._key == "waechter_note": return b.get("note")
+        if self._key == "waechter_vertrauen": return w.get("vertrauen_pct")
+        if self._key == "waechter_archiv": return (self._data.get("archiv_bericht") or {}).get("note")
+        if self._key == "radar_vorschau": return w.get("radar_vorschau_max_mm")
+        if self._key.startswith("treffer_"):
+            guete = (((b.get("modellgewichte") or {}).get("guete")) or {}).get(self._key[8:]) or {}
+            return round(guete["csi"] * 100) if guete.get("csi") is not None else None
+        return None
+
+    def _waechter_attr(self, d):
+        w = d.get("_ha") or {}
+        b = w.get("bericht") or {}
+        if self._key == "waechter_note":
+            return {"datum": b.get("datum"), "stufe": b.get("stufe"), "punkte": b.get("punkte"), "verfuegbarkeit_pct": b.get("verfuegbarkeit_pct")}
+        if self._key == "waechter_vertrauen":
+            gi = w.get("gewichte_info") or {}
+            return {"gruende": w.get("vertrauen_gruende"), "aehnliche_lagen": (w.get("analog") or {}).get("text"),
+                    "zeugnis": w.get("zeugnis"), "hochgestuft": w.get("hochgestuft"), "radar_quelle": w.get("radar_quelle"),
+                    "ausreisser": w.get("ausreisser"), "modellgewichte": w.get("gewichte"),
+                    "anteil_messung_pct": gi.get("anteil_messung_pct", 0), "regenstunden_30_tage": gi.get("regenstunden", 0)}
+        if self._key == "waechter_archiv":
+            a = self._data.get("archiv_bericht") or {}
+            return {k: v for k, v in a.items() if k != "note"} or {"bericht": "Noch kein Bericht. Der erste kommt morgen um 06:05 Uhr."}
+        if self._key == "radar_vorschau":
+            return {"quelle": w.get("radar_quelle"), **{n: f"{v.get('naechste_60min_mm')} mm (jetzt {v.get('jetzt_mm_h')} mm/h, Stand {v.get('stand')})"
+                                                        for n, v in (d.get("radar_vorschau") or {}).items()}}
         return None
