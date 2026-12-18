@@ -654,6 +654,9 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     bew = waechter.bewerte_lauf(ampel, plausi["stufe"], radar_ok, station.get("temp") is not None, mod_detail, schw,
                                 {"max_1h": max_1h, "max_r3h": max_r3h, "max_boeen": max_boeen}, analog, len(ausreisser))
     gew_jetzt = {"icon_d2": settings.get("gewicht_icon", 70), "ecmwf_ifs025": settings.get("gewicht_ecmwf", 20), "gfs_seamless": settings.get("gewicht_gfs", 10)}
+    # v2.8.1: Webseite zeigt die tatsächlich genutzte Gewichtung (nicht die alte MOS-Schätzung) und ihre Herkunft
+    mos_data = {**mos_data, "modell_gewichte": gew_jetzt, "gewichte_quelle": "station" if (wg.get("anteil_messung_pct") or 0) > 0 else "vorgabe",
+                "gewichte_messanteil_pct": wg.get("anteil_messung_pct") or 0, "gewichte_regenstunden": wg.get("regenstunden") or 0}
     bericht = waechter.lade_bericht()
     lern_log = _lade_json("/config/.storage/unwetter_ki_lern_log.json", {})
     ki_justage = _lade_json("/config/.storage/unwetter_ki_ki_justage.json", {})
@@ -669,7 +672,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.8.0",
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.8.1",
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
         "radar_vorschau": radar_vorschau,

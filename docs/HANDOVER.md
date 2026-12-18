@@ -111,3 +111,6 @@
 * Täglich 06:05 Prüfbericht für gestern (Note 0–100, Ampel-Phasen gegen Messung, Vorhersage je Modell/Vorlauf, Ausreißer, Kontrolllicht), Kurzfassung nur an Michael: HA-Benachrichtigung + HA-App (ha_notify_service), nie Telegram-Gruppe (Schalter „Tagesbericht als Nachricht an mich“). Claude prüft parallel und vergleicht über `status.pruefbericht_kurz`.
 * Nur in HA (nicht hochgeladen, Schlüssel `_ha`): Sensoren Prüfnote, Vertrauen, Treffsicherheit je Modell, Radar-Vorschau, „Wächter-Archiv: Bericht“ + Select „Wächter-Archiv: Tag“ (Markdown im Attribut `bericht`).
 * Tests: `tests/test_waechter.py` (14) + `tests/test_review_fixes.py` (25), nur Sandbox.
+
+## v2.8.1 (18.12.2026) – Anzeige Gewichtung
+* `status.ki_mos.modell_gewichte` = tatsächlich genutzte Gewichte (vorher alte Schätzung 34/33/33 aus `export_data.py`, die die KI nie benutzt hat). Neu: `gewichte_quelle` (`vorgabe`/`station`), `gewichte_messanteil_pct`, `gewichte_regenstunden`. Lern-Archiv-Eintrag hat `wq` (Herkunft); Webseite wertet Gewichte nur bei Einträgen mit `wq` aus.

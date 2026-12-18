@@ -185,7 +185,7 @@ def lern_eintrag(lern_log, justage, mos, datum):
         "d": datum, "info": info, "auc": auc,
         "tage": int(m.group(1)) if m else None, "krit": int(m.group(2)) if m else None,
         "j": {k: v for k, v in (justage or {}).items() if isinstance(v, (int, float))},
-        "mos": mos.get("treffer_quote") or {}, "bias": mos.get("bias") or {}, "w": mos.get("modell_gewichte") or {},
+        "mos": mos.get("treffer_quote") or {}, "bias": mos.get("bias") or {}, "w": mos.get("modell_gewichte") or {}, "wq": mos.get("gewichte_quelle"),
     }
 
 def lern_archiv_fortschreiben(lern_log, justage, mos):
