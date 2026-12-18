@@ -15,7 +15,7 @@ SWITCHES = [
     # v2.8.0 Wächter-KI
     ("waechter_gewichte", "Wächter-KI: Wettermodelle nach Treffsicherheit gewichten", "mdi:scale-balance", True),
     ("waechter_hochstufen", "Wächter-KI: darf Ampel auf GELB hochstufen", "mdi:shield-alert", False),
-    ("waechter_telegram", "Wächter-KI: Tagesbericht per Telegram", "mdi:message-badge", True),
+    ("waechter_nachricht", "Wächter-KI: Tagesbericht als Nachricht an mich", "mdi:message-badge", True),
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):

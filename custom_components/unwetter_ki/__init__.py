@@ -74,9 +74,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             b = await hass.async_add_executor_job(waechter.tagesjob, nutzer, schw)
             hass.data[DOMAIN][entry.entry_id]["archiv_bericht"] = await hass.async_add_executor_job(waechter.lade_archiv_bericht, None)
             coordinator.async_update_listeners()
-            if settings.get("waechter_telegram", True):
-                txt = f"🛡️ <b>Wächter-KI Prüfbericht {b['datum'][8:10]}.{b['datum'][5:7]}.</b>\nNote {b['note']}/100 ({b['stufe']})\n" + "\n".join(f"• {x}" for x in b["punkte"][:3])
-                await hass.async_add_executor_job(sende_telegram, entry.data, txt, None, True)
+            # Michael 18.12.: Bericht NUR an ihn, nie an die Telegram-Gruppe -> HA-Benachrichtigung (+ HA-App, falls eingerichtet)
+            if settings.get("waechter_nachricht", True):
+                titel = f"Wächter-KI Prüfbericht {b['datum'][8:10]}.{b['datum'][5:7]}.: Note {b['note']}/100"
+                txt = f"Stufe {b['stufe']}\n" + "\n".join(f"• {x}" for x in b["punkte"][:3])
+                await hass.services.async_call("persistent_notification", "create", {"title": titel, "message": txt, "notification_id": "unwetter_ki_waechter"})
+                srv = (entry.data.get("ha_notify_service") or "").strip()
+                if srv:
+                    dom, svc = srv.split(".", 1) if "." in srv else ("notify", srv)
+                    try: await hass.services.async_call(dom, svc, {"title": titel, "message": txt})
+                    except Exception as err: _LOGGER.warning("Wächter-Nachricht an %s: %s", srv, err)
         except Exception as err:
             _LOGGER.error("Wächter-Tagesbericht: %s", err)
     entry.async_on_unload(async_track_time_change(hass, _waechter_tag, hour=6, minute=5, second=0))
