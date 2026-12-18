@@ -373,9 +373,13 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             except Exception: mos_data = {"bias": {}, "treffer_quote": {}}
             press_all, rh_all, pprob_all = col("pressure_msl"), col("relative_humidity_2m"), col("precipitation_probability")
             sun = col("sunshine_duration")
+            # Kalendertage (00-24 Uhr) statt rollender 24-h-Blöcke ab der aktuellen Stunde
+            # (über Datumsvergleich, damit Sommer-/Winterzeit-Tage mit 23/25 h stimmen)
+            tage = t.normalize(); tag0 = tage[idx_now]
             for day_i in range(7):
-                s_i, e_i = idx_now + day_i*24, idx_now + (day_i+1)*24
-                if e_i <= len(t):
+                sel = (tage == tag0 + pd.Timedelta(days=day_i)).nonzero()[0]
+                s_i, e_i = (int(sel[0]), int(sel[-1]) + 1) if len(sel) else (len(t), len(t) + 1)
+                if len(sel) >= 23 and e_i <= len(t):
                     b_ic, b_ec, b_gf = mos_data.get("bias", {}).get("icon_d2", 1.0), mos_data.get("bias", {}).get("ecmwf_ifs025", 1.0), mos_data.get("bias", {}).get("gfs_seamless", 1.0)
                     r_ic, r_ec, r_gf = float(p_icon.iloc[s_i:e_i].sum()) * b_ic, float(p_ecmwf.iloc[s_i:e_i].sum()) * b_ec, float(p_gfs.iloc[s_i:e_i].sum()) * b_gf
                     w_ic, w_ec, w_gf = settings.get("gewicht_icon",70), settings.get("gewicht_ecmwf",20), settings.get("gewicht_gfs",10); w_s = max(1.0, w_ic + w_ec + w_gf); r_ki = round((w_ic*r_ic + w_ec*r_ec + w_gf*r_gf)/w_s, 1)
@@ -603,7 +607,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.7.4",
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.7.5",
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv
     }
