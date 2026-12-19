@@ -12,6 +12,8 @@ DEFAULT_RADIUS = 2.5
 CONF_HEARTBEAT_URL = "heartbeat_url"
 CONF_TG_MENTIONS = "telegram_mentions"
 CONF_HA_NOTIFY = "ha_notify_service"
+# v2.9.1 (Testplan E15): eigener Test-Chat, Testmodus und Test-Knöpfe senden nur dorthin
+CONF_TG_TEST_CHAT = "telegram_test_chat_id"
 
 # FIX K5: Gelernte Ereignisse & Modelle liegen außerhalb des Komponentenordners,
 # damit install.sh (rm -rf), HACS-Updates und "git reset --hard" in /config/suenzhausen_ki

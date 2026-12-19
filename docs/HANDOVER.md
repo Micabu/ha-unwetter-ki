@@ -124,3 +124,11 @@
   * Waldbrand: eigene Stufe vs. DWD-Waldbrandindex (`_get_dwd_waldbrand`, DWD Open Data, Station 5404, Datei je Station, CSV `StationsID;Termin;wbi_0..wbi_6`, nur März–Oktober), Ausgleich ±1 Stufe ab 7 Vergleichstagen; DWD-Stufe ist Untergrenze, ohne DWD-Wert nie abschwächen.
 * Sensoren „Wächter-KI: Gelerntes (alle Sparten)“, „Pegel-Vorschläge für Flut-Tage“; `status.sparten_lernen` für die Webseite.
 * Tests: `tests/test_sparten.py` (7), gesamt 46, nur Sandbox.
+
+## v2.9.1 (19.12.2026) – Testmodus (Testplan T14/E15)
+* Neues Feld „Telegram Test-Chat-ID“ (Integration → Konfigurieren). Knöpfe „Telegram Test-Alarm senden“ und „Manuellen Unwetter-Alarm auslösen (Test)“ senden mit eingetragenem Test-Chat nur dorthin, sonst wie bisher.
+* Schalter „Testmodus“: alle Nachrichten nur an den Test-Chat (Vorsatz „TEST – keine echte Warnung“, ohne Test-Chat wird nichts gesendet), HA-App-Titel „TEST:“, eigener Alarm-Zustand (`unwetter_ki_alarm_test.json`, keine Entwarnung an die Gruppe nach dem Test), `status.testmodus`, Titel „TESTBETRIEB – …“. Webseite: Hinweisleiste, kein Alarmton.
+* Auswahl „Testmodus: künstliche Lage“ (Keine / Starkregen 30 mm/h / Sturm 100 km/h), wirkt nur bei Testmodus; künstliche Lagen landen nicht im Meldungsarchiv und nicht im Wächter-Archiv. Beim Ausschalten des Testmodus wird die Lage auf „Keine“ gesetzt.
+* Fix: Knopf „Manueller Test-Alarm“ setzte den echten Alarm-Zustand (Typ FLUT) -> 10 min später ENTWARNUNG an die Gruppe. Jetzt Typ TEST.
+* Fix: Auswahl-Einstellungen werden atomar und außerhalb der Event-Loop gespeichert (HA-Warnung „blocking call“).
+* Tests: `tests/test_testmodus.py` (7), gesamt 53, nur Sandbox.

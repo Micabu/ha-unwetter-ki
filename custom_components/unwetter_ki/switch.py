@@ -16,6 +16,8 @@ SWITCHES = [
     ("waechter_gewichte", "Wächter-KI: Wettermodelle nach Treffsicherheit gewichten", "mdi:scale-balance", True),
     ("waechter_hochstufen", "Wächter-KI: darf Ampel auf GELB hochstufen", "mdi:shield-alert", False),
     ("waechter_nachricht", "Wächter-KI: Tagesbericht als Nachricht an mich", "mdi:message-badge", True),
+    # v2.9.1 (Testplan T14/E15): Nachrichten nur an den Test-Chat, Webseite zeigt TESTBETRIEB
+    ("testmodus", "Testmodus (nur Test-Chat, Webseite zeigt TEST)", "mdi:test-tube", False),
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -40,8 +42,14 @@ class UnwetterKiSwitch(SwitchEntity):
         self._settings[self._key] = True
         await self.hass.async_add_executor_job(_atomic_json_write, "/config/.storage/unwetter_ki_settings.json", self._settings)
         self.async_write_ha_state()
+        if self._key == "testmodus":
+            await self._coord.async_request_refresh()
 
     async def async_turn_off(self, **kwargs):
         self._settings[self._key] = False
+        if self._key == "testmodus":
+            self._settings["test_lage"] = "Keine"  # künstliche Lage beim Ausschalten immer zurücksetzen
         await self.hass.async_add_executor_job(_atomic_json_write, "/config/.storage/unwetter_ki_settings.json", self._settings)
         self.async_write_ha_state()
+        if self._key == "testmodus":
+            await self._coord.async_request_refresh()

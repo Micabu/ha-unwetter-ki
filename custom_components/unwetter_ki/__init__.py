@@ -12,7 +12,7 @@ from homeassistant.helpers.event import async_track_time_interval, async_track_t
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
 from . import ki_modell, waechter, sparten
 from .database import log_live_observation
-from .helpers import daten_pfad, migriere_daten, sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback, lern_archiv_fortschreiben
+from .helpers import daten_pfad, migriere_daten, sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback, lern_archiv_fortschreiben, test_cfg
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "number", "select", "button", "switch"]
@@ -568,6 +568,14 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     if max(radar_mm.values(), default=0.0) >= 5.0:
         max_1h = max(max_1h, nc60)
     nc_gelb = nc60 >= 0.6 * settings["regen_1h_alarm"]
+    # v2.9.1 (Testplan T14): künstliche Lage nur im Testmodus; Archive/Lernen bekommen sie nicht
+    testmodus = bool(settings.get("testmodus", False))
+    test_lage = settings.get("test_lage", "Keine") if testmodus else "Keine"
+    if test_lage.startswith("Starkregen"):
+        max_1h, max_r3h = max(max_1h, 30.0), max(max_r3h, 35.0)
+    elif test_lage.startswith("Sturm"):
+        max_boeen = max(max_boeen, 100.0)
+    lage_kuenstlich = test_lage != "Keine"
     t_akt, trock_d, front_6h = float(agrar.get("temp", 10)), int(agrar.get("trocken_tage", 0)), float(agrar.get("front_regen_6h", 0))
     auto_ki = "Aktiv" in settings.get("auto_ki", "Aktiv")
     voll = max_saett >= settings["boden_schwelle"]
@@ -654,7 +662,9 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     if settings.get("waechter_hochstufen", False) and ampel == "GRUEN" and (analog.get("anteil_pct") or 0) >= 40 and max(heim_feat.get("rain_24h", 0), max_r24) >= 10:
         ampel, titel, hochgestuft = "GELB", "KI-VORALARM / AUFMERKSAMKEIT", True
         begr = f"Wächter-KI: {analog['text']}. Erhöhte Aufmerksamkeit, obwohl die festen Grenzwerte noch nicht erreicht sind."
-    meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
+    if testmodus:
+        titel, begr = "TESTBETRIEB – " + titel, "TEST, keine echte Warnung: " + begr
+    meldungen = _lade_json("/config/.storage/unwetter_ki_meldungen.json", []) if lage_kuenstlich else update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
     h_txt = "Hitzewarnung" if hitze!="GRUEN" else "Normal"
     f_txt = "Frostgefahr" if frost_sp!="GRUEN" else "Kein Frost"
     gefahren_check = {"glatteis": {"stufe": glatt, "text": gl_txt}, "uv": {"stufe": uv_l[1], "text": f"UV {uv_v} · {uv_l[0]}"}, "waldbrand": {"stufe": wb_l[1], "text": f"{wb_l[0]} ({trock_d}d trocken, Boden {max_saett}%" + (f", DWD Stufe {wb_dwd})" if wb_dwd else ")")}, "hitze": {"stufe": hitze, "text": f"{t_akt}°C · {h_txt}"}, "spaetfrost": {"stufe": frost_sp, "text": f"Min {tmin_v}°C · {f_txt}"}}
@@ -733,7 +743,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.0",
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.1", "testmodus": testmodus,
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
         "radar_vorschau": radar_vorschau,
@@ -751,7 +761,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     }
     github_upload(cfg_entry, {k: v for k, v in status.items() if not k.startswith("_")})
     try:
-        if arch_serien is not None:
+        if arch_serien is not None and not lage_kuenstlich:
             waechter.archiviere(arch_serien, arch_idx, gew_jetzt, station,
                                 {"ampel": ampel, "begr": begr, "max_1h": max_1h, "max_r3h": max_r3h, "max_boeen": round(max_boeen, 1), "risiko": max_risiko,
                                  "radar_heim": radar_mm.get(cfg_entry[CONF_ORT]), "radar_nc60": nc60, "plausi": plausi["stufe"], "ausreisser": len(ausreisser),
@@ -763,7 +773,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                                           "waldbrand": (wb_st, wb_dwd)})
     except Exception as err:
         _LOGGER.error("Sparten-Archiv: %s", err)
-    alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
+    alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
     _atomic_json_write("/config/.storage/unwetter_ki_heartbeat.json", {"last_run": time.time()})
     hb_url = (cfg_entry.get(CONF_HEARTBEAT_URL) or "").strip()
     if hb_url:

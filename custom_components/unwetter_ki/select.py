@@ -1,14 +1,17 @@
-import json
 from homeassistant.components.select import SelectEntity
 from .const import DOMAIN, CONF_ORT
 from . import waechter
+from .helpers import _atomic_json_write
 
 AUSWAHL = [
     ("strategie", "Wettermodell-Entscheidung", ["KI-Gewichtet", "Vorsichtig (Max)", "Konservativ (Median)"], "mdi:weather-cloudy-clock"),
     ("auto_ki", "KI-Auto-Feinjustierung", ["Aktiv (Guardrails)", "Manuell (Feste Werte)"], "mdi:auto-fix"),
     ("design", "App-Farbschema", ["Dunkel", "Hell", "Kontrast"], "mdi:palette"),
     ("zeitraum", "Diagramm-Zeitraum", ["Stunde", "Tag", "Woche", "Monat", "Jahr"], "mdi:calendar-range"),
+    # v2.9.1 (Testplan T14): künstliche Lage, wirkt NUR bei eingeschaltetem Testmodus
+    ("test_lage", "Testmodus: künstliche Lage", ["Keine", "Starkregen (30 mm/h)", "Sturm (100 km/h)"], "mdi:test-tube"),
 ]
+OHNE_LAUF = ("zeitraum",)
 
 async def async_setup_entry(hass, entry, async_add_entities):
     data = hass.data[DOMAIN][entry.entry_id]
@@ -29,10 +32,10 @@ class UnwetterKiSelect(SelectEntity):
 
     async def async_select_option(self, option: str):
         self._settings[self._key] = option
-        try: json.dump(self._settings, open("/config/.storage/unwetter_ki_settings.json", "w"))
-        except Exception: pass
+        # v2.9.1: atomar und außerhalb der Event-Loop speichern (vorher HA-Warnung "blocking call")
+        await self.hass.async_add_executor_job(_atomic_json_write, "/config/.storage/unwetter_ki_settings.json", self._settings)
         self.async_write_ha_state()
-        if self._key != "zeitraum":
+        if self._key not in OHNE_LAUF:
             await self._coord.async_request_refresh()
 
 

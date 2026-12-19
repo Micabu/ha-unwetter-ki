@@ -1,7 +1,7 @@
 import logging, base64, json, os, re, time, tempfile, shutil, threading
 from datetime import datetime, timedelta
 import requests
-from .const import DATEN_DIR, DATEN_DATEIEN, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY
+from .const import DATEN_DIR, DATEN_DATEIEN, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY, CONF_TG_TEST_CHAT
 
 _LOGGER = logging.getLogger(__name__)
 TG_BASE = "https://" + "api.tele" + "gram.org/bot"
@@ -34,8 +34,26 @@ def _atomic_json_write(filepath, data):
     except Exception as err:
         _LOGGER.error(f"Fehler beim Schreiben von {filepath}: {err}")
 
+TEST_PREFIX = "🧪 <b>TEST – keine echte Warnung</b>\n"
+
+
+def test_cfg(cfg, pflicht=True):
+    """v2.9.1: Kopie von cfg, die nur an den Test-Chat sendet.
+    pflicht=True (Testmodus): ohne Test-Chat wird gar nicht gesendet.
+    pflicht=False (Test-Knöpfe): ohne Test-Chat bleibt das bisherige Ziel."""
+    tc = str(cfg.get(CONF_TG_TEST_CHAT) or "").strip()
+    if not tc and not pflicht:
+        return cfg
+    return {**cfg, CONF_TG_CHAT: tc, "_testmodus": True}
+
+
 def sende_telegram(cfg, text, reply_markup=None, leise=False):
     tok, cid = cfg.get(CONF_TG_TOKEN), cfg.get(CONF_TG_CHAT)
+    if cfg.get("_testmodus"):
+        if not cid:
+            _LOGGER.warning("Testmodus: kein Test-Chat eingetragen, Nachricht nicht gesendet")
+            return
+        text = TEST_PREFIX + text
     if tok and cid:
         payload = {"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_notification": bool(leise)}
         if reply_markup: payload["reply_markup"] = reply_markup
@@ -60,13 +78,15 @@ def github_upload(cfg_entry, status):
 def sende_ha_wecker(cfg, titel, text):
     srv, tok = (cfg.get(CONF_HA_NOTIFY) or "").strip(), os.environ.get("SUPERVISOR_TOKEN", "")
     if not (srv and tok): return
+    if cfg.get("_testmodus"): titel = "🧪 TEST: " + titel
     dom, svc = srv.split(".", 1) if "." in srv else ("notify", srv)
     payload = {"title": titel, "message": text, "data": {"ttl": 0, "priority": "high", "channel": "alarm_stream", "push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}}}}
     try: requests.post(f"http://supervisor/core/api/services/{dom}/{svc}", headers={"Authorization": f"Bearer {tok}"}, json=payload, timeout=10)
     except Exception as err: _LOGGER.error(f"HA-App Wecker Fehler: {err}")
 
 def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
-    st_f = "/config/.storage/unwetter_ki_alarm.json"
+    # v2.9.1: Testmodus hat einen eigenen Alarm-Zustand -> nach dem Test keine Entwarnung an die Gruppe
+    st_f = "/config/.storage/unwetter_ki_alarm" + ("_test" if cfg.get("_testmodus") else "") + ".json"
     try: st = json.load(open(st_f))
     except Exception: st = {"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""}
     now = time.time()
@@ -89,7 +109,7 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
                 titel_map = {"FLUT": "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM", "HAGEL": "🧊🚨 <b>HAGEL- & GEWITTER-ALARM", "STURM": "💨🚨 <b>STURM- & ORKAN-ALARM", "TEST": "🧪🚨 <b>TEST-ALARM / PROBEBETRIEB"}
                 hdr = titel_map.get(typ, "🚨 <b>UNWETTER-ALARM")
                 ts_tag = datetime.now().strftime("%Y-%m-%d %H:%M")
-                pfx = "ki_test" if "TEST-ALARM" in begr else "ki"
+                pfx = "ki_test" if ("TEST-ALARM" in begr or cfg.get("_testmodus")) else "ki"
                 kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
                 mentions = (cfg.get(CONF_TG_MENTIONS) or "").strip()
                 sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n{mod_txt}{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb)
