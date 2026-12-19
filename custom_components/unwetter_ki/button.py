@@ -3,7 +3,7 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.components import persistent_notification
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON
 from .helpers import sende_telegram, alarm_manager
-from . import trainer, ki_modell
+from . import trainer, ki_modell, sparten
 
 BUTTONS = [
     ("jetzt_pruefen", "Jetzt KI-Abfrage starten", "mdi:refresh"),
@@ -12,6 +12,8 @@ BUTTONS = [
     ("ki_trainieren", "KI mit neuen Daten neu trainieren", "mdi:brain"),
     ("github_update", "Update von GitHub einspielen", "mdi:cloud-download"),
     ("alarm_test", "Manuellen Unwetter-Alarm auslösen (Test)", "mdi:alarm-light"),
+    ("vorschlag_ja", "Pegel-Vorschlag: war ein Flut-Tag", "mdi:check-decagram"),
+    ("vorschlag_nein", "Pegel-Vorschlag: kein Flut-Tag", "mdi:close-octagon"),
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -42,6 +44,10 @@ class UnwetterKiButton(ButtonEntity):
         elif self._key == "ki_trainieren":
             await self.hass.async_add_executor_job(trainer.trainiere_modell_neu, d[CONF_LAT], d[CONF_LON])
             importlib.reload(ki_modell)
+            await self._coord.async_request_refresh()
+        elif self._key in ("vorschlag_ja", "vorschlag_nein"):
+            txt = await self.hass.async_add_executor_job(sparten.entscheide_vorschlag, self._key == "vorschlag_ja")
+            persistent_notification.async_create(self.hass, txt, title="Pegel-Vorschlag", notification_id="pegel_vorschlag")
             await self._coord.async_request_refresh()
         elif self._key == "alarm_test":
             # Wir rufen den Alarm-Manager auf, aber zwingen ihn zu einem ROT-Alarm

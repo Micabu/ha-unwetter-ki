@@ -43,6 +43,9 @@ SENSOREN = [
     ("treffer_ecmwf_ifs025", "Treffsicherheit ECMWF (30 Tage)", "%", "mdi:bullseye-arrow", True),
     ("treffer_gfs_seamless", "Treffsicherheit GFS (30 Tage)", "%", "mdi:bullseye-arrow", True),
     ("radar_vorschau", "Radar-Vorschau nächste Stunde", "mm", "mdi:radar", True),
+    # v2.9.0 Lernen in allen Sparten
+    ("waechter_sparten", "Wächter-KI: Gelerntes (alle Sparten)", None, "mdi:school", False),
+    ("waechter_pegel_vorschlag", "Pegel-Vorschläge für Flut-Tage", "Vorschläge", "mdi:waves-arrow-up", False),
 ]
 
 GEFAHREN = ("glatteis", "uv", "waldbrand", "hitze", "spaetfrost")
@@ -127,6 +130,8 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
         if self._key == "waechter_vertrauen": return w.get("vertrauen_pct")
         if self._key == "waechter_archiv": return (self._data.get("archiv_bericht") or {}).get("note")
         if self._key == "radar_vorschau": return w.get("radar_vorschau_max_mm")
+        if self._key == "waechter_sparten": return (w.get("sparten_lernen") or {}).get("stand") or "Noch nichts gelernt"
+        if self._key == "waechter_pegel_vorschlag": return len(w.get("pegel_vorschlaege") or [])
         if self._key.startswith("treffer_"):
             guete = (((b.get("modellgewichte") or {}).get("guete")) or {}).get(self._key[8:]) or {}
             return round(guete["csi"] * 100) if guete.get("csi") is not None else None
@@ -146,6 +151,18 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
         if self._key == "waechter_archiv":
             a = self._data.get("archiv_bericht") or {}
             return {k: v for k, v in a.items() if k != "note"} or {"bericht": "Noch kein Bericht. Der erste kommt morgen um 06:05 Uhr."}
+        if self._key == "waechter_sparten":
+            sp = w.get("sparten_lernen") or {}
+            k = sp.get("korrektur") or {}
+            return {"gelernt": sp.get("text") or "Der erste Lernlauf kommt morgen um 06:05 Uhr.",
+                    "temperatur_korrektur_nacht": k.get("temp_nacht"), "temperatur_korrektur_tag": k.get("temp_tag"),
+                    "boeen_faktor": k.get("boeen_faktor"), "pegel": sp.get("pegel"), "glaette_abgleich_dwd": sp.get("glaette"),
+                    "waldbrand_abgleich_dwd": sp.get("waldbrand")}
+        if self._key == "waechter_pegel_vorschlag":
+            v = w.get("pegel_vorschlag")
+            return {"aeltester_vorschlag": (f"{v['datum'][8:10]}.{v['datum'][5:7]}.{v['datum'][:4]}: {v['station']} +{v['anstieg_cm']} cm in 24 h, "
+                                           f"Regen {v['regen_mm']} mm. War das ein Flut-Tag?") if v else "Kein offener Vorschlag",
+                    "alle": w.get("pegel_vorschlaege") or []}
         if self._key == "radar_vorschau":
             return {"quelle": w.get("radar_quelle"), **{n: f"{v.get('naechste_60min_mm')} mm (jetzt {v.get('jetzt_mm_h')} mm/h, Stand {v.get('stand')})"
                                                         for n, v in (d.get("radar_vorschau") or {}).items()}}

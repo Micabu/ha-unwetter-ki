@@ -114,3 +114,13 @@
 
 ## v2.8.1 (18.12.2026) – Anzeige Gewichtung
 * `status.ki_mos.modell_gewichte` = tatsächlich genutzte Gewichte (vorher alte Schätzung 34/33/33 aus `export_data.py`, die die KI nie benutzt hat). Neu: `gewichte_quelle` (`vorgabe`/`station`), `gewichte_messanteil_pct`, `gewichte_regenstunden`. Lern-Archiv-Eintrag hat `wq` (Herkunft); Webseite wertet Gewichte nur bei Einträgen mit `wq` aus.
+
+## v2.9.0 (19.12.2026) – Lernen in allen Sparten
+* Nachttraining 03:00 (`pipeline_wrapper.py` in suenzhausen-wetter) lernt jetzt **Flut, Sturm und Hagel** (vorher nur Flut; Sturm/Hagel waren seit v2.4.0 eingefroren). Neues Modell wird nur übernommen bei AUC ≥ 0,60 und ≥ 5 Beispielen, sonst bleibt das alte. Sturmtage zusätzlich automatisch aus gemessenen Böen ≥ 75 km/h der DWD-Station 05404 (`station_boeen.py`, Bright Sky, Cache `station_boeen.json`). Sturm-Schwellen (`sturm_hinweis_ki`/`sturm_alarm_ki`) richten sich nach dem Sturm-Modell statt fälschlich nach dem Flut-Modell.
+* Neues Modul `sparten.py` (Tabellen `pegel`, `sparte` in `pruef_archiv.db`, Tagesjob 06:05 nach dem Wächter-Bericht, Ergebnis `sparten_lernen.json`):
+  * Pegel: Stände archivieren, Anstieg je 10 mm Regen lernen; Anstieg ≥ 40 cm/24 h an Moosach/Glonn -> Vorschlag Flut-Tag (`flut_vorschlaege.json`), Michael bestätigt per Knopf „Pegel-Vorschlag: war ein Flut-Tag“ / „kein Flut-Tag“. Pegel lösen weiter keinen Alarm aus.
+  * Temperatur/Böen-Korrektur (Median Messung − Vorhersage, Vorlauf ≤ 6 h, 30 Tage, ±3 °C, Böen-Faktor 1,0–1,3) – nur in Richtung vorsichtiger: Glätte/Frost kälter, Hitze wärmer, Böen nur nach oben.
+  * Glätte: eigene Stufe vs. DWD-Glättewarnung (Abgleich im Bericht).
+  * Waldbrand: eigene Stufe vs. DWD-Waldbrandindex (`_get_dwd_waldbrand`, DWD-Geodienst, Layer aus Capabilities), Ausgleich ±1 Stufe ab 7 Vergleichstagen; DWD-Stufe ist Untergrenze, ohne DWD-Wert nie abschwächen.
+* Sensoren „Wächter-KI: Gelerntes (alle Sparten)“, „Pegel-Vorschläge für Flut-Tage“; `status.sparten_lernen` für die Webseite.
+* Tests: `tests/test_sparten.py` (7), gesamt 46, nur Sandbox.

@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.event import async_track_time_interval, async_track_time_change
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
-from . import ki_modell, waechter
+from . import ki_modell, waechter, sparten
 from .database import log_live_observation
 from .helpers import daten_pfad, migriere_daten, sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback, lern_archiv_fortschreiben
 
@@ -72,6 +72,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         schw = {k: settings.get(k) for k in ("regen_1h_alarm", "regen_alarm", "sturm_hinweis", "sturm_alarm")}
         try:
             b = await hass.async_add_executor_job(waechter.tagesjob, nutzer, schw)
+            try:  # v2.9.0: Lernen in allen Sparten (Pegel, Temperatur/Böen, Glätte, Waldbrand)
+                sp = await hass.async_add_executor_job(sparten.tagesjob)
+                b["punkte"] = list(b.get("punkte") or []) + [f"Gelernt: {sp['text']}"]
+            except Exception as err:
+                _LOGGER.error("Sparten-Lernen: %s", err)
             hass.data[DOMAIN][entry.entry_id]["archiv_bericht"] = await hass.async_add_executor_job(waechter.lade_archiv_bericht, None)
             coordinator.async_update_listeners()
             # Michael 18.12.: Bericht NUR an ihn, nie an die Telegram-Gruppe -> HA-Benachrichtigung (+ HA-App, falls eingerichtet)
@@ -240,6 +245,38 @@ def _get_radar_punkte(punkte):
     except Exception as e:
         _LOGGER.error(f"Radar Fehler: {e}")
         return werte, False
+
+DWD_WMS = "https://maps." + "dwd." + "de/geoserver/dwd/wms"
+
+def _get_dwd_waldbrand(lat, lon):
+    """v2.9.0: Amtlicher DWD-Waldbrandgefahrenindex (Stufe 1-5) am Ort über den DWD-Geodienst, 3 h Zwischenspeicher.
+    Layername wird aus den Capabilities gesucht (7 Tage gemerkt). Fehler -> None (dann gilt nur die eigene Stufe)."""
+    cf = "/config/.storage/unwetter_ki_wbi_cache.json"
+    c = _lade_json(cf, {})
+    if time.time() - c.get("ts", 0) < 10800 and "stufe" in c:
+        return c["stufe"]
+    stufe, layer = None, c.get("layer")
+    try:
+        if not layer or time.time() - c.get("layer_ts", 0) > 7 * 86400:
+            caps = requests.get(DWD_WMS, params={"service": "WMS", "version": "1.3.0", "request": "GetCapabilities"}, timeout=30).text
+            kand = [n for n, t in re.findall(r"<Name>(dwd:[^<]+)</Name>\s*<Title>([^<]*)</Title>", caps) if "waldbrand" in (n + t).lower()]
+            layer = next((n for n in kand if "wbi" in n.lower() or "index" in n.lower()), kand[0] if kand else None)
+            c.update(layer=layer, layer_ts=time.time())
+        if layer:
+            d = 0.05
+            r = requests.get(DWD_WMS, params={"service": "WMS", "version": "1.3.0", "request": "GetFeatureInfo", "layers": layer, "query_layers": layer,
+                                              "crs": "EPSG:4326", "bbox": f"{lat-d},{lon-d},{lat+d},{lon+d}", "width": 101, "height": 101,
+                                              "i": 50, "j": 50, "info_format": "application/json", "styles": ""}, timeout=15).json()
+            for f in r.get("features", []):
+                for v in (f.get("properties") or {}).values():
+                    if isinstance(v, (int, float)) and 1 <= v <= 5:
+                        stufe = int(round(v)); break
+                if stufe: break
+    except Exception as err:
+        _LOGGER.debug("DWD-Waldbrandindex: %s", err)
+    c.update(ts=time.time(), stufe=stufe)
+    _atomic_json_write(cf, c)
+    return stufe
 
 def _get_hydro_und_umkreis(lat, lon):
     cf = "/config/.storage/unwetter_ki_hydro_cache.json"
@@ -494,6 +531,9 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             "boden_tief_pct": _boden_pct(b2.iloc[idx_now]), "radar_mm_h": radar_mm.get(name), "modelle_3h_mm": m_werte, "ensemble_pct": eps_prob if eps_m else None})
     max_saett = max((v["bodensaettigung_prozent"] for v in orte_erg.values()), default=0)
     max_boeen = max((v["boeen_kmh"] for v in orte_erg.values()), default=0)
+    # v2.9.0: gelernte Korrekturen (Vorhersage gegen Station); Böen nur nach oben
+    sp_lern = sparten.lade(); sp_korr = sp_lern.get("korrektur") or {}
+    max_boeen = round(max_boeen * max(1.0, sp_korr.get("boeen_faktor", 1.0)), 1)
     max_r3h = max((v["regen_3h_mm"] for v in orte_erg.values()), default=0)
     max_dauer = max((v["regen_dauer_std"] for v in orte_erg.values()), default=0)
     max_risiko = max((v["regen_risiko_prozent"] for v in orte_erg.values()), default=0)
@@ -556,16 +596,21 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         b_status = "randvoll" if max_saett >= 80 else ("teilgesättigt" if max_saett >= 65 else "aufnahmefähig")
         begr = f"Alles im grünen Bereich: Boden bei {max_saett}% ({b_status}), Regen {max_1h}mm/h (3h: {max_r3h}mm), Böen {max_boeen}km/h."
     uv_v, tp_v, tmin_v = float(agrar.get("uv",0)), float(agrar.get("taupunkt",0)), float(agrar.get("temp_min",5))
+    # v2.9.0: Temperatur-Korrektur nur in Richtung "vorsichtiger" (Glätte/Frost kälter, Hitze wärmer)
+    t_gl, tmin_v, t_hz, _ = sparten.wende_temp_an(t_akt, tmin_v, t_akt, 0.0, {k: v for k, v in sp_korr.items() if k != "boeen_faktor"}, datetime.now().hour)
     # Michael 17.12.: ROT nur bei Glatteis/Eisregen, Schneefall (DWD) nur GELB
     dwd_gl = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["GLATTEIS","EISREGEN"]) for x in dwd)
     dwd_schnee = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["SCHNEE","GLÄTTE"]) for x in dwd)
-    glatt = "ROT" if (dwd_gl or (-1.5<=t_akt<=0.5 and (max_1h>=1.5 or max_r3h>=3.0))) else ("GELB" if (dwd_schnee or (tmin_v<=0.5 and (max_r3h>=0.2 or abs(t_akt-tp_v)<=1.2 or front_6h>=0.3))) else "GRUEN")
+    glatt = "ROT" if (dwd_gl or (-1.5<=t_gl<=0.5 and (max_1h>=1.5 or max_r3h>=3.0))) else ("GELB" if (dwd_schnee or (tmin_v<=0.5 and (max_r3h>=0.2 or abs(t_gl-tp_v)<=1.2 or front_6h>=0.3))) else "GRUEN")
     gl_txt = "Akute Glatteis-/Eisregengefahr" if glatt=="ROT" else (("Schneeglätte möglich (DWD)" if dwd_schnee else "Reif- & Überfrierungsglätte möglich") if glatt=="GELB" else "Kein Glatteisrisiko")
     uv_l = ("Extrem (11+)","ORANGE") if uv_v>=11 else (("Sehr hoch (8-10)","ORANGE") if uv_v>=8 else (("Hoch (6-7)","GELB") if uv_v>=6 else (("Mäßig (3-5)","GELB") if uv_v>=3 else ("Niedrig (0-2)","GRUEN"))))
-    wb_p = (2 if trock_d>=10 else (1 if trock_d>=5 else 0)) + (2 if max_saett<=25 else (1 if max_saett<=40 else 0)) + (1 if t_akt>=27 else 0) + (1 if max_boeen>=35 else 0)
+    wb_p = (2 if trock_d>=10 else (1 if trock_d>=5 else 0)) + (2 if max_saett<=25 else (1 if max_saett<=40 else 0)) + (1 if t_hz>=27 else 0) + (1 if max_boeen>=35 else 0)
+    # v2.9.0: gelernter Ausgleich gegen den DWD-Waldbrandindex; amtliche Stufe ist Untergrenze
+    wb_dwd = _get_dwd_waldbrand(lat, lon) if jetzt.month in range(3, 11) else None
+    wb_st = sparten.waldbrand_stufe(wb_p, (sp_lern.get("waldbrand") or {}).get("ausgleich", 0), wb_dwd)
     # Waldbrand/Hitze/UV nie ROT (kein Weckalarm), höchstens ORANGE = Vorwarnung (Michael 16.12.)
-    wb_l = ("Stufe 5 · Sehr hoch","ORANGE") if wb_p>=5 else (("Stufe 4 · Hoch","ORANGE") if wb_p>=4 else (("Stufe 3 · Mittel","GELB") if wb_p>=3 else (("Stufe 2 · Gering","GRUEN") if wb_p>=2 else ("Stufe 1 · Sehr gering","GRUEN"))))
-    hitze = "ORANGE" if t_akt>=35 else ("GELB" if t_akt>=30 else "GRUEN")
+    wb_l = {5: ("Stufe 5 · Sehr hoch","ORANGE"), 4: ("Stufe 4 · Hoch","ORANGE"), 3: ("Stufe 3 · Mittel","GELB"), 2: ("Stufe 2 · Gering","GRUEN")}.get(wb_st, ("Stufe 1 · Sehr gering","GRUEN"))
+    hitze = "ORANGE" if t_hz>=35 else ("GELB" if t_hz>=30 else "GRUEN")
     frost_sp = ("ROT" if tmin_v<=-2.0 else ("GELB" if tmin_v<=1.0 else "GRUEN")) if jetzt.month in [4,5,6,7,8,9,10] else "GRUEN"
     if glatt=="ROT": 
         ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
@@ -597,7 +642,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     meldungen = update_meldungen(ampel, titel, begr, {"boden_pct": max_saett, "regen_1h": max_1h, "regen_3h": max_r3h, "boeen": round(max_boeen, 1), "temp": t_akt, "front_6h": front_6h})
     h_txt = "Hitzewarnung" if hitze!="GRUEN" else "Normal"
     f_txt = "Frostgefahr" if frost_sp!="GRUEN" else "Kein Frost"
-    gefahren_check = {"glatteis": {"stufe": glatt, "text": gl_txt}, "uv": {"stufe": uv_l[1], "text": f"UV {uv_v} · {uv_l[0]}"}, "waldbrand": {"stufe": wb_l[1], "text": f"{wb_l[0]} ({trock_d}d trocken, Boden {max_saett}%)"}, "hitze": {"stufe": hitze, "text": f"{t_akt}°C · {h_txt}"}, "spaetfrost": {"stufe": frost_sp, "text": f"Min {tmin_v}°C · {f_txt}"}}
+    gefahren_check = {"glatteis": {"stufe": glatt, "text": gl_txt}, "uv": {"stufe": uv_l[1], "text": f"UV {uv_v} · {uv_l[0]}"}, "waldbrand": {"stufe": wb_l[1], "text": f"{wb_l[0]} ({trock_d}d trocken, Boden {max_saett}%" + (f", DWD Stufe {wb_dwd})" if wb_dwd else ")")}, "hitze": {"stufe": hitze, "text": f"{t_akt}°C · {h_txt}"}, "spaetfrost": {"stufe": frost_sp, "text": f"Min {tmin_v}°C · {f_txt}"}}
     mod_hits = sum(1 for v in mod_detail.values() if v >= 0.2)
     ki_regen_prob = max(max_eps_prob, min(100, round((float(agrar.get("regen_prob_3h", 0)) * 0.4) + ((mod_hits / 3.0) * 100 * 0.6))))
     if max_r3h >= 0.3 and ki_regen_prob < 65: ki_regen_prob = 75
@@ -658,6 +703,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     mos_data = {**mos_data, "modell_gewichte": gew_jetzt, "gewichte_quelle": "station" if (wg.get("anteil_messung_pct") or 0) > 0 else "vorgabe",
                 "gewichte_messanteil_pct": wg.get("anteil_messung_pct") or 0, "gewichte_regenstunden": wg.get("regenstunden") or 0}
     bericht = waechter.lade_bericht()
+    sp_vorschl = sparten._lade(sparten.VORSCHLAG_DATEI, {}).get("offen", [])
     lern_log = _lade_json("/config/.storage/unwetter_ki_lern_log.json", {})
     ki_justage = _lade_json("/config/.storage/unwetter_ki_ki_justage.json", {})
     try: lern_archiv = lern_archiv_fortschreiben(lern_log, ki_justage, mos_data)
@@ -668,20 +714,25 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "forecast_7d": forecast_7d, "ki_mos": mos_data, "chart_24h": chart_24h,
-        "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": min(100, round((wb_p/5.0)*100))},
+        "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": min(100, round((wb_st/5.0)*100))},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.8.1",
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.0",
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
         "radar_vorschau": radar_vorschau,
+        # v2.9.0: was die KI in den einzelnen Sparten gelernt hat (Webseite/Lern-Archiv)
+        "sparten_lernen": {"text": sp_lern.get("text"), "stand": sp_lern.get("stand"), "korrektur": sp_korr, "waldbrand_dwd": wb_dwd,
+                           "waldbrand_ausgleich": (sp_lern.get("waldbrand") or {}).get("ausgleich", 0), "pegel": sp_lern.get("pegel") or {},
+                           "vorschlaege_offen": len(sp_vorschl)},
         # Kurzfassung für Claudes Gegenprüfung (wird auf der Webseite nicht angezeigt)
         "pruefbericht_kurz": {k: bericht.get(k) for k in ("datum", "note", "stufe", "punkte")} if bericht else {},
         # Nur für Home Assistant, wird nicht hochgeladen (Michael 18.12.: Archiv nur in HA)
         "_ha": {"vertrauen_pct": bew["vertrauen_pct"], "vertrauen_gruende": bew["gruende"], "zeugnis": bew["zeugnis"], "analog": analog,
                 "hochgestuft": hochgestuft, "radar_quelle": radar_quelle, "radar_vorschau_max_mm": nc60, "ausreisser": ausreisser,
-                "gewichte": gew_jetzt, "gewichte_info": wg, "bericht": bericht}
+                "gewichte": gew_jetzt, "gewichte_info": wg, "bericht": bericht,
+                "sparten_lernen": sp_lern, "pegel_vorschlag": sp_vorschl[0] if sp_vorschl else None, "pegel_vorschlaege": sp_vorschl}
     }
     github_upload(cfg_entry, {k: v for k, v in status.items() if not k.startswith("_")})
     try:
@@ -692,6 +743,11 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                                  "vertrauen": bew["vertrauen_pct"], "analog": analog.get("anteil_pct"), "hochgestuft": hochgestuft})
     except Exception as err:
         _LOGGER.error("Wächter-Archiv: %s", err)
+    try:  # v2.9.0: Pegel + Glätte/Waldbrand (eigen vs. DWD) fürs Sparten-Lernen archivieren
+        sparten.archiviere(pegel_region, {"glatteis": (sparten.STUFEN.index(glatt), 3 if dwd_gl else (1 if dwd_schnee else 0)),
+                                          "waldbrand": (wb_st, wb_dwd)})
+    except Exception as err:
+        _LOGGER.error("Sparten-Archiv: %s", err)
     alarm_manager(cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
     _atomic_json_write("/config/.storage/unwetter_ki_heartbeat.json", {"last_run": time.time()})
     hb_url = (cfg_entry.get(CONF_HEARTBEAT_URL) or "").strip()
