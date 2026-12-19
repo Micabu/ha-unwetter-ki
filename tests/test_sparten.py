@@ -94,17 +94,17 @@ class TestEinbau(Basis):
         self.assertGreaterEqual(n, 1)
 
     def test_dwd_waldbrand_index(self):
-        caps = "<Layer><Name>dwd:Waldbrandgefahrenindex</Name><Title>Waldbrandgefahrenindex</Title></Layer>"
+        import gzip
+        heute = datetime.now().strftime("%Y%m%d")
+        csv = f"Stationsid;Datum;wbi\n5404;20200101;2\n5404;{heute};4\n"
 
         def get(url, params=None, timeout=None, **k):
-            if "maps.dwd" in url:
-                if params.get("request") == "GetCapabilities":
-                    return Resp({}, 200, caps)
-                return Resp({"features": [{"properties": {"GRAY_INDEX": 4.0}}]})
+            if "fire_danger_index" in url:
+                r = Resp({}, 200, ""); r.content = gzip.compress(csv.encode()); return r
             return make_get()(url, params=params, timeout=timeout, **k)
         with mock.patch("requests.get", side_effect=get):
-            self.assertEqual(uk._get_dwd_waldbrand(48.42, 11.68), 4)
-        # Ausfall -> None, kein Absturz
+            self.assertEqual(uk._get_dwd_waldbrand(), 4)
         os.remove("/config/.storage/unwetter_ki_wbi_cache.json")
         with mock.patch("requests.get", side_effect=ConnectionError("weg")):
-            self.assertIsNone(uk._get_dwd_waldbrand(48.42, 11.68))
+            self.assertIsNone(uk._get_dwd_waldbrand())
+        self.assertEqual(uk._wbi_heute(f"Stationsid ; Datum ; WBI\n5404 ; {heute[:4]}-{heute[4:6]}-{heute[6:]} ; 3.0\n", heute), 3)

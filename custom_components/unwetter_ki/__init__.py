@@ -246,36 +246,48 @@ def _get_radar_punkte(punkte):
         _LOGGER.error(f"Radar Fehler: {e}")
         return werte, False
 
-DWD_WMS = "https://maps." + "dwd." + "de/geoserver/dwd/wms"
+WBI_URL = ("https://opendata." + "dwd.de/climate_environment/CDC/derived_germany/fire_danger_index/woodland/forecast/recent/"
+           "derived_germany_fire_danger_index_woodland_forecast_recent_{st}_v2-3--0.csv.gz")
+WBI_STATION = "5404"  # Weihenstephan-Dürnast
 
-def _get_dwd_waldbrand(lat, lon):
-    """v2.9.0: Amtlicher DWD-Waldbrandgefahrenindex (Stufe 1-5) am Ort über den DWD-Geodienst, 3 h Zwischenspeicher.
-    Layername wird aus den Capabilities gesucht (7 Tage gemerkt). Fehler -> None (dann gilt nur die eigene Stufe)."""
+def _wbi_heute(text, heute):
+    """DWD-CSV (Stationsid;Datum;wbi;...) -> Stufe 1-5 für heute, sonst None."""
+    kopf, stufe = None, None
+    for zeile in text.splitlines():
+        teile = [t.strip() for t in zeile.split(";")]
+        if kopf is None:
+            kopf = [t.lower() for t in teile]
+            continue
+        if len(teile) != len(kopf):
+            continue
+        z = dict(zip(kopf, teile))
+        datum = re.sub(r"\D", "", z.get("datum", ""))[:8]
+        wert = next((z[k] for k in kopf if k.startswith("wbi")), "")
+        if datum == heute:
+            try:
+                v = float(wert.replace(",", "."))
+                stufe = int(round(v)) if 1 <= v <= 5 else None
+            except ValueError:
+                pass
+    return stufe
+
+def _get_dwd_waldbrand(lat=None, lon=None):
+    """v2.9.0: Amtlicher DWD-Waldbrandgefahrenindex (Stufe 1-5) für heute an der Station Weihenstephan,
+    DWD Open Data, 3 h Zwischenspeicher. Fehler -> None (dann gilt nur die eigene Stufe)."""
+    import gzip
     cf = "/config/.storage/unwetter_ki_wbi_cache.json"
     c = _lade_json(cf, {})
-    if time.time() - c.get("ts", 0) < 10800 and "stufe" in c:
-        return c["stufe"]
-    stufe, layer = None, c.get("layer")
+    heute = datetime.now().strftime("%Y%m%d")
+    if time.time() - c.get("ts", 0) < 10800 and c.get("tag") == heute:
+        return c.get("stufe")
+    stufe = None
     try:
-        if not layer or time.time() - c.get("layer_ts", 0) > 7 * 86400:
-            caps = requests.get(DWD_WMS, params={"service": "WMS", "version": "1.3.0", "request": "GetCapabilities"}, timeout=30).text
-            kand = [n for n, t in re.findall(r"<Name>(dwd:[^<]+)</Name>\s*<Title>([^<]*)</Title>", caps) if "waldbrand" in (n + t).lower()]
-            layer = next((n for n in kand if "wbi" in n.lower() or "index" in n.lower()), kand[0] if kand else None)
-            c.update(layer=layer, layer_ts=time.time())
-        if layer:
-            d = 0.05
-            r = requests.get(DWD_WMS, params={"service": "WMS", "version": "1.3.0", "request": "GetFeatureInfo", "layers": layer, "query_layers": layer,
-                                              "crs": "EPSG:4326", "bbox": f"{lat-d},{lon-d},{lat+d},{lon+d}", "width": 101, "height": 101,
-                                              "i": 50, "j": 50, "info_format": "application/json", "styles": ""}, timeout=15).json()
-            for f in r.get("features", []):
-                for v in (f.get("properties") or {}).values():
-                    if isinstance(v, (int, float)) and 1 <= v <= 5:
-                        stufe = int(round(v)); break
-                if stufe: break
+        r = requests.get(WBI_URL.format(st=WBI_STATION), timeout=15)
+        r.raise_for_status()
+        stufe = _wbi_heute(gzip.decompress(r.content).decode("utf-8", "replace"), heute)
     except Exception as err:
         _LOGGER.debug("DWD-Waldbrandindex: %s", err)
-    c.update(ts=time.time(), stufe=stufe)
-    _atomic_json_write(cf, c)
+    _atomic_json_write(cf, {"ts": time.time(), "tag": heute, "stufe": stufe})
     return stufe
 
 def _get_hydro_und_umkreis(lat, lon):
