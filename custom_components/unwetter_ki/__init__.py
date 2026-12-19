@@ -114,6 +114,17 @@ def _get_json(url, params=None, timeout=15, versuche=2):
             break
     return {}
 
+def _modell_grenze(serie, art, protokoll, name):
+    """v2.9.2 (Testplan M3): unmögliche Modellwerte (z. B. Regen > 150 mm/h, Böen > 250 km/h) aussortieren statt
+    sie zu kappen (vorher wurde 300 mm/h zu 150 mm/h und löste ROT aus). Ausreißer -> 0 und Eintrag im Kontrolllicht."""
+    lo, hi = waechter.GRENZEN[art]
+    s = pd.to_numeric(serie, errors="coerce")
+    schlecht = s.isna() | (s < lo) | (s > hi)
+    if bool((s > hi).any()) or bool((s < lo).any()):
+        protokoll.append(f"{name}={float(s[schlecht].abs().max()):g}")
+    return s.where(~schlecht, 0.0)
+
+
 def _lade_json(pfad, default):
     """FIX K3: Kaputte/fehlende Status-Dateien dürfen den Lauf nicht abbrechen."""
     try:
@@ -381,9 +392,14 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     arch_serien, arch_idx, heim_feat = None, 0, {}
     home_press_now, home_press_3h, home_wind_now = 1013.0, 1013.0, 0.0
     jetzt = pd.Timestamp.now().floor("h")
+    # v2.9.2 (Testplan M1): nach 2 gescheiterten Open-Meteo-Abrufen Rest direkt über Bright Sky,
+    # sonst dauert ein Lauf bei langsamem Open-Meteo bis 12 min (länger als der 10-Minuten-Takt)
+    om_fehler = 0
     for name, (plat, plon) in punkte.items():
         # FIX K3: Open-Meteo -> Brightsky-Fallback -> Punkt überspringen; kein Abbruch des ganzen Laufs
-        res = _get_json(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl,sunshine_duration", "timezone": "Europe/Berlin", "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"}, timeout=20)
+        om_ok = om_fehler < 2
+        res = (_get_json(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl,sunshine_duration", "timezone": "Europe/Berlin", "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"}, timeout=20)) if om_ok else {}
+        if om_ok and not res.get("hourly", {}).get("time"): om_fehler += 1
         if not res.get("hourly", {}).get("time"):
             bs = _get_json("https://api." + "brightsky." + f"dev/weather?lat={plat}&lon={plon}&date={(datetime.now()-timedelta(days=2)).strftime('%Y-%m-%d')}&last_date={(datetime.now()+timedelta(days=5)).strftime('%Y-%m-%d')}", timeout=20).get("weather") or []
             if not bs:
@@ -402,16 +418,17 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         t = pd.to_datetime(h["time"])
         # Nur exakter Name: vorher füllte "precipitation_probability" (%) Lücken in "precipitation" (mm)
         col = lambda k: pd.to_numeric(pd.Series(h[k]), errors="coerce").ffill().bfill().fillna(0) if k in h else pd.Series([0.0]*len(t))
-        p, b1, b2, temp, dew = col("precipitation").clip(0, 150), col("soil_moisture_0_to_7cm"), col("soil_moisture_7_to_28cm"), col("temperature_2m"), col("dew_point_2m")
+        p, b1, b2, temp, dew = _modell_grenze(col("precipitation"), "regen", ausreisser, f"Modellregen {name}"), col("soil_moisture_0_to_7cm"), col("soil_moisture_7_to_28cm"), col("temperature_2m"), col("dew_point_2m")
         w_spd, w_dir, w_gst, cape, uv, et0 = col("wind_speed_10m"), col("wind_direction_10m"), col("wind_gusts_10m"), col("cape"), col("uv_index"), col("et0_fao_evapotranspiration")
 
         # FIX K3: Modell-/Ensemble-Abruf darf fehlen -> Fallback auf Hauptserie p bzw. eps_prob = 0
-        m_res = _get_json(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "models": "icon_d2,ecmwf_ifs025,gfs_seamless", "hourly": "precipitation", "timezone": "Europe/Berlin"}).get("hourly", {})
+        m_res = (_get_json(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "models": "icon_d2,ecmwf_ifs025,gfs_seamless", "hourly": "precipitation", "timezone": "Europe/Berlin"}).get("hourly", {})) if om_fehler < 2 else {}
         # Ensemble (ICON-D2-EPS, 20 Läufe) gibt es nur über die Ensemble-API; nur für den Heimatpunkt (spart Abrufe)
-        eps_res = _get_json("https://" + "ensemble-api." + "open-meteo.com/v1/ensemble", params={"latitude": plat, "longitude": plon, "forecast_days": 2, "models": "icon_d2", "hourly": "precipitation", "timezone": "Europe/Berlin"}).get("hourly", {}) if name == cfg_entry[CONF_ORT] else {}
-        p_icon = _ausrichten(m_res, "precipitation_icon_d2", t, p)
-        p_ecmwf = _ausrichten(m_res, "precipitation_ecmwf_ifs025", t, p)
-        p_gfs = _ausrichten(m_res, "precipitation_gfs_seamless", t, p)
+        eps_res = (_get_json("https://" + "ensemble-api." + "open-meteo.com/v1/ensemble", params={"latitude": plat, "longitude": plon, "forecast_days": 2, "models": "icon_d2", "hourly": "precipitation", "timezone": "Europe/Berlin"}).get("hourly", {}) if name == cfg_entry[CONF_ORT] else {}) if om_fehler < 2 else {}
+        w_gst = _modell_grenze(w_gst, "boeen", ausreisser, f"Modellböen {name}")
+        p_icon = _modell_grenze(_ausrichten(m_res, "precipitation_icon_d2", t, p), "regen", ausreisser, f"ICON {name}")
+        p_ecmwf = _modell_grenze(_ausrichten(m_res, "precipitation_ecmwf_ifs025", t, p), "regen", ausreisser, f"ECMWF {name}")
+        p_gfs = _modell_grenze(_ausrichten(m_res, "precipitation_gfs_seamless", t, p), "regen", ausreisser, f"GFS {name}")
         jetzt = pd.Timestamp.now().floor("h")
         idx_now = list(t == jetzt).index(True) if (t == jetzt).any() else 48
         dauer = 0
@@ -606,15 +623,15 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     if hang_flut and verkrustet: begr = f"Sturzflut-Alarm: Ausgetrockneter Boden ({max_saett}%, {trock_d}d trocken) kann Starkregen ({max_1h}mm/h, {max_r3h}mm/3h) nicht aufnehmen!{guard_info}"
     elif hang_flut and frost_boden: begr = f"Sturzflut-Alarm: Gefrorener Boden ({t_akt}°C) leitet Regen ({max_1h}mm/h, {max_r3h}mm/3h) direkt ins Tal!{guard_info}"
     elif hang_flut and dauer_rot and max_1h < eff_1h and max_r3h < eff_3h: begr = f"Dauerregen-Flutalarm: {max_r24}mm in 24h auf gesättigten Boden ({max_saett}%) – Gräben, Bäche und Keller beobachten!"
-    elif hang_flut: begr = f"Hangabfluss- & Flutalarm: Gesättigter Boden ({max_saett}%) + Starkregen ({max_1h}mm/h, {max_r3h}mm/3h).{guard_info}"
+    elif hang_flut: begr = f"Hangabfluss- & Flutalarm: {'Gesättigter Boden' if voll else 'Boden'} ({max_saett}%) + Starkregen ({max_1h}mm/h, {max_r3h}mm/3h).{guard_info}"
     elif hagel_alarm: begr = f"Hagel- & Schwergewitter-Alarm: Hohe Gewitterenergie (CAPE {int(max_cape)}) im Anmarsch."
     elif sturm_alarm: begr = f"Sturm-Alarm: Schwere Böen bis {max_boeen} km/h erwartet (Schwelle {settings['sturm_alarm']} km/h)."
-    elif rot: begr = f"KI-Unwetter-Warnung: Hohes ML-Risiko ({max_risiko}%) bei gesättigtem Boden ({max_saett}%) und einsetzendem Regen ({max_1h}mm/h, {max_r3h}mm/3h)."
+    elif rot: begr = f"KI-Unwetter-Warnung: Hohes ML-Risiko ({max_risiko}%) bei {'gesättigtem ' if voll else ''}Boden ({max_saett}%) und einsetzendem Regen ({max_1h}mm/h, {max_r3h}mm/3h)."
     elif dauer_gelb and not ki_voralarm: begr = f"Dauerregen-Hinweis: {max_r24}mm in 24h bei vollem Boden ({max_saett}%). Pegel und Gräben im Blick behalten."
     elif ki_voralarm: begr = f"KI-Voralarm: Werte liegen knapp unter Grenzwert (Boden {max_saett}%, 1h {max_1h}mm, Böen {max_boeen}km/h) und es zieht eine weitere Front nach (+{front_6h}mm/6h, West {west_r}mm)."
     elif nc_gelb and not rot: begr = f"Radar-Vorschau: In der nächsten Stunde bis {nc60} mm Regen erwartet, eine Regenzelle zieht heran. Gräben und Keller im Blick behalten."
     elif gelb and dwd: begr = f"Amtliche DWD-Warnung aktiv: {dwd[0]['headline']}"
-    elif gelb: begr = f"Beobachtung: Erhöhte Werte (Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h). KI überwacht Frontenverlauf."
+    elif gelb: begr = f"Beobachtung: Erhöhte Werte (Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h" + (f", bis {max_r24}mm in 24h erwartet" if max_r24 >= 10 else "") + (f", KI-Risiko {max_risiko}%" if max_risiko >= 70 else "") + "). KI überwacht Frontenverlauf."
     else:
         b_status = "randvoll" if max_saett >= 80 else ("teilgesättigt" if max_saett >= 65 else "aufnahmefähig")
         begr = f"Alles im grünen Bereich: Boden bei {max_saett}% ({b_status}), Regen {max_1h}mm/h (3h: {max_r3h}mm), Böen {max_boeen}km/h."
@@ -656,6 +673,13 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             begr = f"Hitzehinweis: Temperaturen bis {t_akt}°C. Bitte auf ausreichend Flüssigkeit achten."
         else:
             begr = f"Erhöhte Aufmerksamkeit: Boden {max_saett}%, Regen {max_r3h}mm/3h, Böen {max_boeen}km/h."
+    # v2.9.2 (Testplan M2): ohne einen einzigen Wetterpunkt ist das System blind -> keine erfundene Begründung
+    # (vorher z. B. "Glättegefahr bei 0 °C" aus Vorbelegungen), sondern klare Meldung; GELB als Vorsicht, nie GRÜN
+    if not orte_erg and not rot:
+        ampel, titel = "GELB", "KEINE WETTERDATEN"
+        begr = ("Keine Wetterdaten: Die Wetterdienste sind gerade nicht erreichbar, die Lage kann nicht bewertet werden. "
+                + ("Radar meldet bis " + str(round(max(radar_mm.values()), 1)) + " mm/h. " if radar_mm and max(radar_mm.values()) > 0 else "")
+                + "Bitte amtliche Warnungen (DWD WarnWetter, NINA) beachten.")
     # Meldungsarchiv nur EINMAL pro Lauf mit dem endgültigen Ergebnis füllen (vorher GRÜN+GELB im Wechsel)
     analog = waechter.aehnliche_lagen(heim_feat, _lade_json(daten_pfad("gelernte_ereignisse.json"), [])) if heim_feat else {"anteil_pct": None, "text": "Keine Merkmale"}
     hochgestuft = False
@@ -743,7 +767,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.1", "testmodus": testmodus,
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.2", "testmodus": testmodus,
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
         "radar_vorschau": radar_vorschau,

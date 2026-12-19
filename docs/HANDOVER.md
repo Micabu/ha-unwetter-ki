@@ -125,6 +125,14 @@
 * Sensoren „Wächter-KI: Gelerntes (alle Sparten)“, „Pegel-Vorschläge für Flut-Tage“; `status.sparten_lernen` für die Webseite.
 * Tests: `tests/test_sparten.py` (7), gesamt 46, nur Sandbox.
 
+## v2.9.2 (19.12.2026) – Mängel aus dem Testplan (M1–M5, M7)
+* M1: Open-Meteo langsam/weg -> nach 2 Fehlschlägen keine weiteren Abrufe in diesem Lauf (Lauf bei Totalausfall ~2,5 statt ~12 Min.).
+* M2: Alle Wetterdienste weg -> GELB „KEINE WETTERDATEN“ mit klarer Begründung statt erfundener Glätte-/Frosttexte.
+* M3: Obergrenzen (waechter.GRENZEN) jetzt auch auf Modell-/Böenwerte; unmögliche Werte -> 0 + Eintrag in `ausreisser`, kein ROT.
+* M7: Text „gesättigter Boden“ nur bei wirklich vollem Boden; GELB-Text nennt erwarteten 24-h-Regen und hohes KI-Risiko.
+* Web (suenzhausen-wetter): M4 leere/kaputte status.json zeigt „Daten veraltet / unbekannt“ statt „Stufe Grün“; M5/M6 train.py überspringt Zeilen mit Lücken/NaN/unmöglichen Werten, pipeline_wrapper trainiert Sturm/Hagel weiter, wenn Flut scheitert.
+* Tests: tests/test_v292.py (5), gesamt 58.
+
 ## v2.9.1 (19.12.2026) – Testmodus (Testplan T14/E15)
 * Neues Feld „Telegram Test-Chat-ID“ (Integration → Konfigurieren). Knöpfe „Telegram Test-Alarm senden“ und „Manuellen Unwetter-Alarm auslösen (Test)“ senden mit eingetragenem Test-Chat nur dorthin, sonst wie bisher.
 * Schalter „Testmodus“: alle Nachrichten nur an den Test-Chat (Vorsatz „TEST – keine echte Warnung“, ohne Test-Chat wird nichts gesendet), HA-App-Titel „TEST:“, eigener Alarm-Zustand (`unwetter_ki_alarm_test.json`, keine Entwarnung an die Gruppe nach dem Test), `status.testmodus`, Titel „TESTBETRIEB – …“. Webseite: Hinweisleiste, kein Alarmton.

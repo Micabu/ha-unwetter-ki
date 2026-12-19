@@ -86,7 +86,7 @@ class TestWaldbrandGlaette(Basis):
 class TestEinbau(Basis):
     def test_lauf_archiviert_und_meldet(self):
         st = self.lauf()
-        self.assertEqual(st["version"], "2.9.1")
+        self.assertEqual(st["version"], "2.9.2")
         self.assertIn("sparten_lernen", st)
         con = sparten._con()
         n = con.execute("SELECT COUNT(*) FROM sparte").fetchone()[0]
