@@ -96,7 +96,7 @@ class TestEinbau(Basis):
     def test_dwd_waldbrand_index(self):
         import gzip
         heute = datetime.now().strftime("%Y%m%d")
-        csv = f"Stationsid;Datum;wbi\n5404;20200101;2\n5404;{heute};4\n"
+        csv = f"StationsID;Termin;wbi_0;wbi_1;wbi_2\n5404;20200101 04:13;2;2;2\n5404;{heute} 04:14;4;3;3\n"
 
         def get(url, params=None, timeout=None, **k):
             if "fire_danger_index" in url:
@@ -107,4 +107,7 @@ class TestEinbau(Basis):
         os.remove("/config/.storage/unwetter_ki_wbi_cache.json")
         with mock.patch("requests.get", side_effect=ConnectionError("weg")):
             self.assertIsNone(uk._get_dwd_waldbrand())
-        self.assertEqual(uk._wbi_heute(f"Stationsid ; Datum ; WBI\n5404 ; {heute[:4]}-{heute[4:6]}-{heute[6:]} ; 3.0\n", heute), 3)
+        gestern = (datetime.now() - timedelta(days=1)).strftime("%Y%m%d")
+        k = "StationsID;Termin;wbi_0;wbi_1;wbi_2\n"
+        self.assertEqual(uk._wbi_heute(k + f"5404;{gestern} 04:14;2;5;1\n", heute), 5)   # gestriger Lauf -> wbi_1
+        self.assertIsNone(uk._wbi_heute(k + "5404;20261001 04:14;2;2;2\n", heute))       # außerhalb der Saison

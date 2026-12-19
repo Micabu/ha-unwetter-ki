@@ -121,6 +121,6 @@
   * Pegel: Stände archivieren, Anstieg je 10 mm Regen lernen; Anstieg ≥ 40 cm/24 h an Moosach/Glonn -> Vorschlag Flut-Tag (`flut_vorschlaege.json`), Michael bestätigt per Knopf „Pegel-Vorschlag: war ein Flut-Tag“ / „kein Flut-Tag“. Pegel lösen weiter keinen Alarm aus.
   * Temperatur/Böen-Korrektur (Median Messung − Vorhersage, Vorlauf ≤ 6 h, 30 Tage, ±3 °C, Böen-Faktor 1,0–1,3) – nur in Richtung vorsichtiger: Glätte/Frost kälter, Hitze wärmer, Böen nur nach oben.
   * Glätte: eigene Stufe vs. DWD-Glättewarnung (Abgleich im Bericht).
-  * Waldbrand: eigene Stufe vs. DWD-Waldbrandindex (`_get_dwd_waldbrand`, DWD Open Data, Station 5404, Datei je Station, CSV `Stationsid;Datum;wbi`), Ausgleich ±1 Stufe ab 7 Vergleichstagen; DWD-Stufe ist Untergrenze, ohne DWD-Wert nie abschwächen.
+  * Waldbrand: eigene Stufe vs. DWD-Waldbrandindex (`_get_dwd_waldbrand`, DWD Open Data, Station 5404, Datei je Station, CSV `StationsID;Termin;wbi_0..wbi_6`, nur März–Oktober), Ausgleich ±1 Stufe ab 7 Vergleichstagen; DWD-Stufe ist Untergrenze, ohne DWD-Wert nie abschwächen.
 * Sensoren „Wächter-KI: Gelerntes (alle Sparten)“, „Pegel-Vorschläge für Flut-Tage“; `status.sparten_lernen` für die Webseite.
 * Tests: `tests/test_sparten.py` (7), gesamt 46, nur Sandbox.

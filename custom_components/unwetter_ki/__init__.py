@@ -251,8 +251,9 @@ WBI_URL = ("https://opendata." + "dwd.de/climate_environment/CDC/derived_germany
 WBI_STATION = "5404"  # Weihenstephan-Dürnast
 
 def _wbi_heute(text, heute):
-    """DWD-CSV (Stationsid;Datum;wbi;...) -> Stufe 1-5 für heute, sonst None."""
-    kopf, stufe = None, None
+    """DWD-CSV (StationsID;Termin;wbi_0..wbi_6, wbi_0 = Ausgabetag) -> Stufe 1-5 für heute, sonst None.
+    Nimmt den neuesten Lauf; ist er n Tage alt, gilt wbi_n (außerhalb der Saison: None)."""
+    kopf, best = None, None
     for zeile in text.splitlines():
         teile = [t.strip() for t in zeile.split(";")]
         if kopf is None:
@@ -261,15 +262,17 @@ def _wbi_heute(text, heute):
         if len(teile) != len(kopf):
             continue
         z = dict(zip(kopf, teile))
-        datum = re.sub(r"\D", "", z.get("datum", ""))[:8]
-        wert = next((z[k] for k in kopf if k.startswith("wbi")), "")
-        if datum == heute:
-            try:
-                v = float(wert.replace(",", "."))
-                stufe = int(round(v)) if 1 <= v <= 5 else None
-            except ValueError:
-                pass
-    return stufe
+        datum = re.sub(r"\D", "", z.get("termin", z.get("datum", "")))[:8]
+        if len(datum) == 8 and datum <= heute and (best is None or datum > best[0]):
+            best = (datum, z)
+    if not best:
+        return None
+    n = (datetime.strptime(heute, "%Y%m%d") - datetime.strptime(best[0], "%Y%m%d")).days
+    try:
+        v = float(best[1].get(f"wbi_{n}", best[1].get("wbi", "") if n == 0 else "").replace(",", "."))
+        return int(round(v)) if 1 <= v <= 5 else None
+    except ValueError:
+        return None
 
 def _get_dwd_waldbrand(lat=None, lon=None):
     """v2.9.0: Amtlicher DWD-Waldbrandgefahrenindex (Stufe 1-5) für heute an der Station Weihenstephan,
