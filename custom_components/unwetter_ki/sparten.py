@@ -222,21 +222,26 @@ def tagesjob(bis=None, pfad=None):
     return erg
 
 
+def _de(x, vz=False):
+    return (f"{x:+.1f}" if vz else f"{x:.1f}").replace(".", ",")
+
+
 def kurztext(e):
     k, z = e.get("korrektur", {}), []
     if k.get("n_temp"):
-        z.append(f"Temperatur-Korrektur nachts {k['temp_nacht']:+.1f} °C, tagsüber {k['temp_tag']:+.1f} °C")
+        z.append(f"Temperatur-Korrektur nachts {_de(k['temp_nacht'], True)} °C, tagsüber {_de(k['temp_tag'], True)} °C")
     if k.get("n_boeen") and k.get("boeen_faktor", 1.0) > 1.0:
         z.append(f"Böen werden {round((k['boeen_faktor'] - 1) * 100)} % unterschätzt, KI rechnet das drauf")
     for st, p in (e.get("pegel") or {}).items():
         if p.get("cm_je_10mm") is not None:
-            z.append(f"{st}: +{p['cm_je_10mm']} cm je 10 mm Regen")
+            z.append(f"{st}: +{_de(p['cm_je_10mm'])} cm je 10 mm Regen")
     g = e.get("glaette") or {}
     if g.get("tage"):
         z.append(f"Glätte: {g['beide']} Tage gleich wie DWD, {g['nur_dwd']} nur DWD, {g['nur_eigen']} nur KI")
     w = e.get("waldbrand") or {}
     if w.get("tage"):
         z.append(f"Waldbrand: {w['gleich_pct']} % gleich wie DWD, Ausgleich {w['ausgleich']:+d} Stufe")
-    if e.get("vorschlaege_offen"):
-        z.append(f"{len(e['vorschlaege_offen'])} Pegel-Vorschlag/Vorschläge für Flut-Tage offen")
+    n = len(e.get("vorschlaege_offen") or [])
+    if n:
+        z.append(f"{n} Pegel-Vorschlag offen" if n == 1 else f"{n} Pegel-Vorschläge offen")
     return "; ".join(z) or "Noch zu wenig Daten zum Lernen"
