@@ -125,6 +125,11 @@
 * Sensoren „Wächter-KI: Gelerntes (alle Sparten)“, „Pegel-Vorschläge für Flut-Tage“; `status.sparten_lernen` für die Webseite.
 * Tests: `tests/test_sparten.py` (7), gesamt 46, nur Sandbox.
 
+## v2.9.3 (20.12.2026) – HA-App-Alarm repariert (Testplan T13/M11)
+* Der Alarm in der HA-App (kritischer Push, durchbricht „Nicht stören“) wurde über http://supervisor/core/api geschickt; HA lehnte das ab, ohne Fehlermeldung. Er kam nie an.
+* Jetzt direkter HA-Dienst-Aufruf (helpers.setze_hass in async_setup_entry, run_coroutine_threadsafe aus dem Hintergrund-Thread); Fehler kommen ins Log.
+* Voraussetzung: Feld „HA-Benachrichtigungsdienst“ = z. B. notify.mobile_app_michaels_iphone_2. Tests: 60.
+
 ## v2.9.2 (19.12.2026) – Mängel aus dem Testplan (M1–M5, M7)
 * M1: Open-Meteo langsam/weg -> nach 2 Fehlschlägen keine weiteren Abrufe in diesem Lauf (Lauf bei Totalausfall ~2,5 statt ~12 Min.).
 * M2: Alle Wetterdienste weg -> GELB „KEINE WETTERDATEN“ mit klarer Begründung statt erfundener Glätte-/Frosttexte.

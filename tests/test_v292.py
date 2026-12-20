@@ -37,3 +37,32 @@ class TestV292(Basis):
         st = self.lauf(regen=12.0, boden=0.20)
         self.assertNotIn("Gesättigter Boden", st["ki_begruendung"])
         self.assertNotIn("gesättigtem Boden", st["ki_begruendung"])
+
+
+class TestV293Wecker(Basis):
+    """v2.9.3 (M11): HA-App-Alarm über den HA-Dienst, aus einem Hintergrund-Thread."""
+    def test_wecker_ruft_ha_dienst(self):
+        import asyncio, threading
+        from unwetter_ki import helpers
+        loop = asyncio.new_event_loop(); calls = []
+        threading.Thread(target=loop.run_forever, daemon=True).start()
+        class Dienste:
+            async def async_call(self, dom, svc, data, blocking=False):
+                calls.append((dom, svc, data))
+        class FakeHass:
+            pass
+        h = FakeHass(); h.loop = loop; h.services = Dienste()
+        helpers.setze_hass(h)
+        try:
+            helpers.sende_ha_wecker({"ha_notify_service": "notify.mobile_app_x", "_testmodus": True}, "ALARM", "Text")
+        finally:
+            helpers.setze_hass(None); loop.call_soon_threadsafe(loop.stop)
+        self.assertEqual(len(calls), 1)
+        dom, svc, data = calls[0]
+        self.assertEqual((dom, svc), ("notify", "mobile_app_x"))
+        self.assertTrue(data["title"].startswith("🧪 TEST"))
+        self.assertEqual(data["data"]["push"]["sound"]["critical"], 1)
+
+    def test_wecker_ohne_dienst_still(self):
+        from unwetter_ki import helpers
+        helpers.sende_ha_wecker({"ha_notify_service": ""}, "A", "B")

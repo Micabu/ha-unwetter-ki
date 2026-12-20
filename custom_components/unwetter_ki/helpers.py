@@ -1,3 +1,4 @@
+import asyncio
 import logging, base64, json, os, re, time, tempfile, shutil, threading
 from datetime import datetime, timedelta
 import requests
@@ -75,14 +76,28 @@ def github_upload(cfg_entry, status):
     except Exception as err:
         _LOGGER.error(f"GitHub Upload Fehler: {err}")
 
+# v2.9.3 (Testplan T13/M11): Der Weg über http://supervisor/core/api wurde von HA abgelehnt (ohne Fehlermeldung),
+# der HA-App-Alarm kam nie an. Jetzt direkt über den HA-Dienst-Aufruf; Fehler landen im Log.
+_HASS = None
+
+def setze_hass(hass):
+    global _HASS
+    _HASS = hass
+
 def sende_ha_wecker(cfg, titel, text):
-    srv, tok = (cfg.get(CONF_HA_NOTIFY) or "").strip(), os.environ.get("SUPERVISOR_TOKEN", "")
-    if not (srv and tok): return
+    srv = (cfg.get(CONF_HA_NOTIFY) or "").strip()
+    if not srv:
+        return
+    if _HASS is None:
+        _LOGGER.error("HA-App Wecker: Home Assistant nicht bereit, Nachricht nicht gesendet")
+        return
     if cfg.get("_testmodus"): titel = "🧪 TEST: " + titel
     dom, svc = srv.split(".", 1) if "." in srv else ("notify", srv)
     payload = {"title": titel, "message": text, "data": {"ttl": 0, "priority": "high", "channel": "alarm_stream", "push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}}}}
-    try: requests.post(f"http://supervisor/core/api/services/{dom}/{svc}", headers={"Authorization": f"Bearer {tok}"}, json=payload, timeout=10)
-    except Exception as err: _LOGGER.error(f"HA-App Wecker Fehler: {err}")
+    try:
+        asyncio.run_coroutine_threadsafe(_HASS.services.async_call(dom, svc, payload, blocking=True), _HASS.loop).result(timeout=15)
+    except Exception as err:
+        _LOGGER.error(f"HA-App Wecker Fehler ({srv}): {err}")
 
 def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
     # v2.9.1: Testmodus hat einen eigenen Alarm-Zustand -> nach dem Test keine Entwarnung an die Gruppe
