@@ -151,6 +151,19 @@ def _ausrichten(hh, key, t, ersatz):
     except Exception:
         return ersatz
 
+# v2.9.4 (O1): Name = nächster größerer Ort, Richtung in Grad, Abstand in km
+RING = (("Sektor Nord (Kirchdorf)", 0, 5), ("Sektor Ost (Freising)", 90, 5), ("Sektor Süd (Neufahrn)", 180, 5), ("Sektor West (Kranzberg)", 270, 5),
+        ("Fern NW (Ilmmünster)", 315, 15), ("Fern NO (Attenkirchen)", 45, 15), ("Fern SO (Eichenried)", 135, 15), ("Fern SW (Haimhausen)", 225, 15))
+
+def _messpunkte(ort, lat, lon):
+    """Zentrum + Nahring (5 km) + Fernring (15 km), gleichmäßig um den eingestellten Ort. Vorher feste Koordinaten
+    um einen Punkt 4,5 km nordöstlich des Dorfs (Süd nur 1,3 km, Nord 9 km entfernt)."""
+    p = {ort: (lat, lon)}
+    for name, grad, km in RING:
+        w = math.radians(grad)
+        p[name] = (round(lat + km * math.cos(w) / 111.2, 4), round(lon + km * math.sin(w) / (111.2 * math.cos(math.radians(lat))), 4))
+    return p
+
 def _modell_status(hh, jetzt):
     """v2.9.4: Zustand je Wettermodell für die drei Punkte der Webseite, VOR dem Auffüllen von Lücken geprüft
     (danach ist ein Ausfall nicht mehr erkennbar): ok | ausfall | unplausibel, bezogen auf die nächsten 3 Stunden."""
@@ -381,7 +394,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         _LOGGER.error(f"Fehler beim Laden der KI-Justage: {e}")
     d = cfg_entry[CONF_RADIUS_KM] / 111.0
     forecast_7d = []
-    punkte = {cfg_entry[CONF_ORT]: (lat, lon), "Sektor Nord (Paunzhausen)": (48.4680, 11.6780), "Sektor Ost (Weihenstephan)": (48.4050, 11.7450), "Sektor Süd (Gremertshausen)": (48.3820, 11.6750), "Sektor West (Viehhausen)": (48.4250, 11.6250), "Fern NW (Pfaffenhofen)": (48.5280, 11.5150), "Fern NO (Au Hallertau)": (48.5560, 11.7420), "Fern SO (Moosburg)": (48.4680, 11.9350), "Fern SW (Petershausen)": (48.4100, 11.4720)}
+    punkte = _messpunkte(cfg_entry[CONF_ORT], lat, lon)
     url_met = "https://api.open-meteo.com/v1/forecast"
     url_dwd = f"https://api.brightsky.dev/alerts?lat={lat}&lon={lon}"
 
@@ -636,6 +649,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     hang_flut = (max_1h >= eff_1h) or (max_r3h >= eff_3h) or (dwd_stark and extrem_boden) or dauer_rot
     sturm_alarm = max_boeen >= settings["sturm_alarm"] or dwd_sturm
     hagel_alarm = (max_cape >= 1500 and (max_r3h >= 3.0 or max_1h >= 2.0)) or dwd_hagel
+    # v2.9.4 (O4): alle akuten Gefahren für den passenden Handlungssatz auf der Webseite (alarm_typ nennt nur die wichtigste)
+    gefahren_rot = [g for g, an in (("FLUT", hang_flut), ("HAGEL", hagel_alarm), ("STURM", sturm_alarm)) if an]
     alarm_typ = "FLUT" if hang_flut else ("HAGEL" if hagel_alarm else ("STURM" if sturm_alarm else "ALLGEMEIN"))
     nahe_grenze = (max_1h >= eff_1h * 0.8) or (max_r3h >= eff_3h * 0.8) or (max_saett >= settings["boden_schwelle"] - 5) or (max_boeen >= settings["sturm_alarm"] * 0.85)
     front_zieht_auf = (front_6h >= 6.0) or (west_r >= 8.0 and west_r > suenz_r + 2.5)
@@ -680,7 +695,9 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     wb_l = {5: ("Stufe 5 · Sehr hoch","ORANGE"), 4: ("Stufe 4 · Hoch","ORANGE"), 3: ("Stufe 3 · Mittel","GELB"), 2: ("Stufe 2 · Gering","GRUEN")}.get(wb_st, ("Stufe 1 · Sehr gering","GRUEN"))
     hitze = "ORANGE" if t_hz>=35 else ("GELB" if t_hz>=30 else "GRUEN")
     frost_sp = ("ROT" if tmin_v<=-2.0 else ("GELB" if tmin_v<=1.0 else "GRUEN")) if jetzt.month in [4,5,6,7,8,9,10] else "GRUEN"
+    if rot and not gefahren_rot: gefahren_rot = ["FLUT"]  # hohes Flut-KI-Risiko mit Regen
     if glatt=="ROT": 
+        gefahren_rot.append("GLATTEIS")
         ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
         if glatt=="ROT": begr = f"Glatteis-Alarm: Akute Glatteis-/Eisregengefahr bei {t_akt}°C und Niederschlag ({max_r3h}mm/3h)!"
     elif (wb_l[1]=="ORANGE" or hitze=="ORANGE") and ampel in ("GRUEN", "GELB"):
@@ -792,14 +809,14 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
-        "modell_status": modell_status,
+        "modell_status": modell_status, "gefahren_rot": gefahren_rot,
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "forecast_7d": forecast_7d, "ki_mos": mos_data, "chart_24h": chart_24h,
         "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": min(100, round((wb_st/5.0)*100))},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.6", "testmodus": testmodus,
-        "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.4", "testmodus": testmodus,
+        "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": "ok" in modell_status.values(), "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
         "radar_vorschau": radar_vorschau,
         # v2.9.0: was die KI in den einzelnen Sparten gelernt hat (Webseite/Lern-Archiv)

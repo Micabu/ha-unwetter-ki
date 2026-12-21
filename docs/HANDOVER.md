@@ -137,8 +137,12 @@
 * Fix: Position relativ zur bbox nehmen (Absolutwerte weiter verstanden), Position außerhalb -> Warnung + Punkt übersprungen. Tests auf echtes Format umgestellt, +2 Tests (64 grün).
 * Wirkung: Radar-Regel (lokale Zellen, 01.09.24-Fall), Radar-Vorschau 60 min und Kontrolllicht arbeiten wieder mit echten Werten.
 ## v2.9.4 (vorbereitet 21.12.2026, Einspielen erst nach dem Änderungsstopp) – Modell-Status für die Webseite
+## v2.9.4 (vorbereitet 21.12.2026, Einspielen erst nach dem Änderungsstopp) – Modell-Status, Messpunkte, Handlungssätze
 * `status.modell_status`: je Wettermodell `ok` | `ausfall` | `unplausibel` für die nächsten 3 Stunden, geprüft vor dem Auffüllen von Lücken (`_modell_status`). Bisher wurden fehlende Modelle still durch die Hauptvorhersage ersetzt und sahen „einig“ aus.
-* Keine Wirkung auf Ampel und Alarme. Tests: `tests/test_v294.py`, gesamt 64.
+  `station_status.models` ist jetzt nur noch wahr, wenn mindestens ein Modell liefert.
+* Messpunkte: `_messpunkte` berechnet Nahring (5 km) und Fernring (15 km) aus den eingestellten Koordinaten. Vorher lagen sie um einen Punkt 4,5 km nordöstlich des Dorfs. Neue Namen (z. B. „Sektor Süd (Neufahrn)“). **Wirkt auf die Ampel**, weil alle Punkte in die Höchstwerte eingehen. Das Training nutzt eigene Punkte (database.py) und ändert sich nicht.
+* `status.gefahren_rot`: Liste der akuten Gefahren (FLUT, HAGEL, STURM, GLATTEIS) für den Handlungssatz der Webseite.
+* Tests: `tests/test_v294.py`.
 
 ## v2.9.4 (22.12.2026) – Kontrolllicht-Fehlalarm durch negative Modellwerte (Testplan M12)
 * ECMWF liefert bei Trockenheit Rundungswerte knapp unter 0 (-0,03 mm). Die M3-Prüfung (v2.9.2) zählte sie als „unmöglich“ -> Kontrolllicht dauerhaft GELB, Wächter-KI -10 Punkte je Lauf (Tagesnote 75).

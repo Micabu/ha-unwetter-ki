@@ -30,3 +30,31 @@ class TestModellStatus(Basis):
         self.assertEqual(self.lauf(icon_jetzt=2.0)["modell_status"]["icon_d2"], "ok")
         self.assertEqual(set(self.lauf(om="down")["modell_status"].values()), {"ausfall"})
         self.assertEqual(set(self.lauf(om="down", bs="down")["modell_status"].values()), {"ausfall"})
+
+
+class TestMesspunkte(Basis):
+    def test_ringe_gleichmaessig(self):
+        import math
+        p = uk._messpunkte("Sünzhausen", 48.388, 11.6593)
+        self.assertEqual(len(p), 9)
+        for name, (la, lo) in p.items():
+            km = math.hypot((la - 48.388) * 111.2, (lo - 11.6593) * 111.2 * math.cos(math.radians(48.388)))
+            soll = 15 if name.startswith("Fern") else (5 if name.startswith("Sektor") else 0)
+            self.assertAlmostEqual(km, soll, delta=0.05, msg=name)
+
+
+class TestGefahrenRot(Basis):
+    def test_ruhig_leer(self):
+        self.assertEqual(self.lauf()["gefahren_rot"], [])
+
+    def test_flut(self):
+        self.assertIn("FLUT", self.lauf(icon_jetzt=40.0, boden=0.44)["gefahren_rot"])
+
+    def test_sturm_im_testmodus(self):
+        st = self.lauf(settings=self.settings(testmodus=True, test_lage="Sturm (100 km/h)"))
+        self.assertEqual((st["ampel"], st["gefahren_rot"]), ("ROT", ["STURM"]))
+
+    def test_glatteis(self):
+        st = self.lauf(regen=2.0, temp=0.0)
+        self.assertEqual(st["ampel"], "ROT")
+        self.assertIn("GLATTEIS", st["gefahren_rot"])

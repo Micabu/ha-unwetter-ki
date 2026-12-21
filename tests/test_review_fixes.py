@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.abspath(KOMP_SRC))
 import unwetter_ki as uk          # noqa: E402
 from unwetter_ki import helpers   # noqa: E402
 
+WEST = (48.4235, 11.6208)  # Nahring 5 km westlich der Testkoordinate
 CFG_ENTRY = {"ort": "Sünzhausen", "latitude": 48.4235, "longitude": 11.6885, "radius_km": 2.5,
              "telegram_token": "TEST", "telegram_chat_id": "1"}
 
@@ -262,21 +263,21 @@ class TestBodenUndDauerregen(Basis):
 class TestRadar(Basis):
     def test_lokale_zelle_am_sektorpunkt_loest_aus(self):
         # 13,5 mm/h nur am Sektor West (wie 01.09.2024), Modelle trocken, Boden voll
-        st = self.lauf(boden=0.44, radar=radar_hdf5({(48.4250, 11.6250): 13.5}))
+        st = self.lauf(boden=0.44, radar=radar_hdf5({WEST: 13.5}))
         self.assertTrue(st["station_status"]["radar"])
-        self.assertEqual(st["radar_punkte_mm_h"]["Sektor West (Viehhausen)"], 13.5)
-        self.assertEqual(st["trichter_vergleich"]["Sektor West (Viehhausen)"]["regen_1h_mm"], 13.5)
+        self.assertEqual(st["radar_punkte_mm_h"]["Sektor West (Kranzberg)"], 13.5)
+        self.assertEqual(st["trichter_vergleich"]["Sektor West (Kranzberg)"]["regen_1h_mm"], 13.5)
         self.assertEqual(st["ampel"], "ROT")                   # voller Boden: Schwelle 12 mm/h
-        self.assertNotIn("Fern NW (Pfaffenhofen)", st["radar_punkte_mm_h"])
+        self.assertNotIn("Fern NW (Ilmmünster)", st["radar_punkte_mm_h"])
 
     def test_heim_radar_in_live(self):
         st = self.lauf(radar=radar_hdf5({(48.4235, 11.6885): 4.2}))
         self.assertEqual(st["live"]["rain"], 4.2)
 
     def test_veraltetes_radar_gilt_als_ausfall(self):
-        st = self.lauf(boden=0.44, radar=radar_hdf5({(48.4250, 11.6250): 13.5}, alter_min=300))
+        st = self.lauf(boden=0.44, radar=radar_hdf5({WEST: 13.5}, alter_min=300))
         self.assertFalse(st["station_status"]["radar"])
-        self.assertEqual(st["radar_punkte_mm_h"]["Sektor West (Viehhausen)"], 0.0)
+        self.assertEqual(st["radar_punkte_mm_h"]["Sektor West (Kranzberg)"], 0.0)
 
 
 class TestK5Datenablage(Basis):

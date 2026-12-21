@@ -7,7 +7,7 @@ Ein lokales hydrometeorologisches Frühwarnsystem für Home Assistant (entwickel
 ## 🔬 Methodik (v2.9.x)
 
 ### 1. Daten
-- **9 Punkte in zwei Ringen:** Zentrum, Nahring ca. 5 km (N/O/S/W), Fernring ca. 15–19 km (NW/NO/SO/SW) für Zulauf-Erkennung.
+- **9 Punkte in zwei Ringen:** Zentrum, Nahring 5 km (N/O/S/W), Fernring 15 km (NW/NO/SO/SW), automatisch gleichmäßig um den eingestellten Ort, für Zulauf-Erkennung.
 - **Wettermodelle:** Open-Meteo Best Match (stündlich, −48 h bis +7 Tage) plus **ICON-D2**, **ECMWF IFS** und **GFS**, über die Uhrzeit ausgerichtet.
 - **Ensemble:** 20 Läufe ICON-D2-EPS (Open-Meteo Ensemble-API) → Regenwahrscheinlichkeit.
 - **DWD-Radar RV** (5-Minuten-Werte mit 2-Stunden-Vorschau, über Bright Sky) an den 5 Nahpunkten; Rückfall RADOLAN-RW (Stundensumme, älter als 120 min = Ausfall).
