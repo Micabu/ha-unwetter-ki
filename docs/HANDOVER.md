@@ -1,4 +1,4 @@
-# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v2.7.2)
+# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v2.9.4)
 
 ## 1. Strikte Arbeitsregeln (Unbedingt einhalten!)
 * **Code-Limit:** Terminal-Blöcke maximal 15–30 Zeilen lang (längere Blöcke schneidet der Browser ab).
@@ -136,6 +136,9 @@
 * Ursache: `latlon_position` von Bright Sky /radar ist relativ zur bbox (z. B. bbox [901,675,907,681], x=2,55, y=3,27). `waechter.radar_brightsky` zog die bbox nochmals ab -> negativer Index -> leeres 3x3-Fenster -> 0,0. Der Test nutzte dasselbe falsche Format und war deshalb grün.
 * Fix: Position relativ zur bbox nehmen (Absolutwerte weiter verstanden), Position außerhalb -> Warnung + Punkt übersprungen. Tests auf echtes Format umgestellt, +2 Tests (64 grün).
 * Wirkung: Radar-Regel (lokale Zellen, 01.09.24-Fall), Radar-Vorschau 60 min und Kontrolllicht arbeiten wieder mit echten Werten.
+## v2.9.4 (vorbereitet 21.12.2026, Einspielen erst nach dem Änderungsstopp) – Modell-Status für die Webseite
+* `status.modell_status`: je Wettermodell `ok` | `ausfall` | `unplausibel` für die nächsten 3 Stunden, geprüft vor dem Auffüllen von Lücken (`_modell_status`). Bisher wurden fehlende Modelle still durch die Hauptvorhersage ersetzt und sahen „einig“ aus.
+* Keine Wirkung auf Ampel und Alarme. Tests: `tests/test_v294.py`, gesamt 64.
 
 ## v2.9.4 (22.12.2026) – Kontrolllicht-Fehlalarm durch negative Modellwerte (Testplan M12)
 * ECMWF liefert bei Trockenheit Rundungswerte knapp unter 0 (-0,03 mm). Die M3-Prüfung (v2.9.2) zählte sie als „unmöglich“ -> Kontrolllicht dauerhaft GELB, Wächter-KI -10 Punkte je Lauf (Tagesnote 75).

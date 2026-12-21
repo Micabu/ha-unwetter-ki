@@ -151,6 +151,19 @@ def _ausrichten(hh, key, t, ersatz):
     except Exception:
         return ersatz
 
+def _modell_status(hh, jetzt):
+    """v2.9.4: Zustand je Wettermodell für die drei Punkte der Webseite, VOR dem Auffüllen von Lücken geprüft
+    (danach ist ein Ausfall nicht mehr erkennbar): ok | ausfall | unplausibel, bezogen auf die nächsten 3 Stunden."""
+    erg = {}
+    for m in waechter.MODELLE:
+        try:
+            s = pd.Series(pd.to_numeric(pd.Series(hh[f"precipitation_{m}"]), errors="coerce").values, index=pd.to_datetime(hh["time"]))
+            w = s[(s.index >= jetzt) & (s.index < jetzt + pd.Timedelta(hours=3))]
+            erg[m] = "ausfall" if len(w) < 3 or w.isna().any() else ("unplausibel" if (w > waechter.GRENZEN["regen"][1]).any() else "ok")
+        except Exception:
+            erg[m] = "ausfall"
+    return erg
+
 STATION_LL = (48.4024, 11.6945)  # DWD-Station Weihenstephan (Freising)
 
 def _get_besucher():
@@ -395,6 +408,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     if (wg.get("anteil_messung_pct") or 0) > 0:
         settings["gewicht_icon"], settings["gewicht_ecmwf"], settings["gewicht_gfs"] = (wg["gewichte"][m] for m in waechter.MODELLE)
     arch_serien, arch_idx, heim_feat = None, 0, {}
+    modell_status = {m: "ausfall" for m in waechter.MODELLE}
     home_press_now, home_press_3h, home_wind_now = 1013.0, 1013.0, 0.0
     jetzt = pd.Timestamp.now().floor("h")
     # v2.9.2 (Testplan M1): nach 2 gescheiterten Open-Meteo-Abrufen Rest direkt über Bright Sky,
@@ -463,6 +477,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
 
         if name == cfg_entry[CONF_ORT]:
             mod_detail = m_werte
+            modell_status = _modell_status(m_res, jetzt)
             arch_serien, arch_idx = {"t": t, "icon_d2": p_icon, "ecmwf_ifs025": p_ecmwf, "gfs_seamless": p_gfs, "temp": temp, "boeen": w_gst, "druck": col("pressure_msl")}, idx_now
             # FIX K4 (+M5): Druck/Wind von Sünzhausen merken statt col/idx_now der letzten Schleifenrunde
             _pr, _ws = col("pressure_msl"), col("wind_speed_10m")
@@ -777,6 +792,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
+        "modell_status": modell_status,
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "forecast_7d": forecast_7d, "ki_mos": mos_data, "chart_24h": chart_24h,
         "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": min(100, round((wb_st/5.0)*100))},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
