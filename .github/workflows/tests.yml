@@ -1,0 +1,26 @@
+# E13 (Testplan): Offline-Tests bei jedem Push und jeder Pull Request.
+# Laeuft nur bei GitHub, nie auf dem Pi. Kostenlos (oeffentliches Repo).
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Pakete
+        run: pip install numpy pandas requests h5py voluptuous
+      - name: Leere Sandbox /config
+        run: sudo mkdir -p /config && sudo chown "$USER" /config
+      - name: Tests
+        env:
+          UNWETTER_TEST_SANDBOX: "1"
+        run: python -m unittest discover -s tests -v
