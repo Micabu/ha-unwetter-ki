@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Pakete
-        run: pip install numpy pandas requests h5py voluptuous
+        run: pip install numpy pandas requests h5py pyproj voluptuous
       - name: Leere Sandbox /config
         run: sudo mkdir -p /config && sudo chown "$USER" /config
       - name: Tests
