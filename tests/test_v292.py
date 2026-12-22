@@ -66,3 +66,23 @@ class TestV293Wecker(Basis):
     def test_wecker_ohne_dienst_still(self):
         from unwetter_ki import helpers
         helpers.sende_ha_wecker({"ha_notify_service": ""}, "A", "B")
+
+
+class TestV294Grenze(Basis):
+    """v2.9.4 (M12): kleine negative Modellwerte still auf 0, echte Ausreißer weiter melden (mit Vorzeichen)."""
+    def test_kleine_negative_still(self):
+        import pandas as pd
+        prot = []
+        s = uk._modell_grenze(pd.Series([-0.03, 0.0, 1.2]), "regen", prot, "ECMWF X")
+        self.assertEqual(list(s), [0.0, 0.0, 1.2])
+        self.assertEqual(prot, [])
+
+    def test_echte_ausreisser_gemeldet(self):
+        import pandas as pd
+        prot = []
+        s = uk._modell_grenze(pd.Series([-3.0, 900.0, 2.0]), "regen", prot, "ICON X")
+        self.assertEqual(list(s), [0.0, 0.0, 2.0])
+        self.assertEqual(prot, ["ICON X=900"])
+        prot = []
+        uk._modell_grenze(pd.Series([-3.0, 1.0]), "regen", prot, "GFS X")
+        self.assertEqual(prot, ["GFS X=-3"])

@@ -125,6 +125,10 @@
 * Sensoren „Wächter-KI: Gelerntes (alle Sparten)“, „Pegel-Vorschläge für Flut-Tage“; `status.sparten_lernen` für die Webseite.
 * Tests: `tests/test_sparten.py` (7), gesamt 46, nur Sandbox.
 
+## v2.9.4 (22.12.2026) – Kontrolllicht-Fehlalarm durch negative Modellwerte (Testplan M12)
+* ECMWF liefert bei Trockenheit Rundungswerte knapp unter 0 (-0,03 mm). Die M3-Prüfung (v2.9.2) zählte sie als „unmöglich“ -> Kontrolllicht dauerhaft GELB, Wächter-KI -10 Punkte je Lauf (Tagesnote 75).
+* Jetzt: Werte bis 0,5 unter der Untergrenze still auf die Untergrenze; nur echte Ausreißer werden gemeldet, mit Vorzeichen. Ampel war nie betroffen. Tests: 62.
+
 ## v2.9.3 (20.12.2026) – HA-App-Alarm repariert (Testplan T13/M11)
 * Der Alarm in der HA-App (kritischer Push, durchbricht „Nicht stören“) wurde über http://supervisor/core/api geschickt; HA lehnte das ab, ohne Fehlermeldung. Er kam nie an.
 * Jetzt direkter HA-Dienst-Aufruf (helpers.setze_hass in async_setup_entry, run_coroutine_threadsafe aus dem Hintergrund-Thread); Fehler kommen ins Log.

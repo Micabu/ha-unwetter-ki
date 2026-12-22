@@ -120,9 +120,13 @@ def _modell_grenze(serie, art, protokoll, name):
     sie zu kappen (vorher wurde 300 mm/h zu 150 mm/h und löste ROT aus). Ausreißer -> 0 und Eintrag im Kontrolllicht."""
     lo, hi = waechter.GRENZEN[art]
     s = pd.to_numeric(serie, errors="coerce")
+    # v2.9.4 (Testplan M12): Modelle liefern bei Trockenheit Rundungswerte knapp unter 0 (ECMWF -0,03 mm) -> still 0
+    s = s.where(~((s < lo) & (s >= lo - 0.5)), lo)
     schlecht = s.isna() | (s < lo) | (s > hi)
-    if bool((s > hi).any()) or bool((s < lo).any()):
-        protokoll.append(f"{name}={float(s[schlecht].abs().max()):g}")
+    melden = (s < lo) | (s > hi)
+    if bool(melden.any()):
+        w = s[melden]
+        protokoll.append(f"{name}={float(w.loc[w.abs().idxmax()]):g}")
     return s.where(~schlecht, 0.0)
 
 
@@ -768,7 +772,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.3", "testmodus": testmodus,
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.4", "testmodus": testmodus,
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
         "radar_vorschau": radar_vorschau,
