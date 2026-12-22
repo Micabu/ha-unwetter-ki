@@ -1,5 +1,5 @@
-"""v2.9.4 Modell-Status je Wettermodell (Punkte auf der Webseite). Nur Sandbox:
-    UNWETTER_TEST_SANDBOX=1 python3 -m unittest tests/test_v294.py -v
+"""v2.9.5 Modell-Status je Wettermodell (Punkte auf der Webseite). Nur Sandbox:
+    UNWETTER_TEST_SANDBOX=1 python3 -m unittest tests/test_v295.py -v
 """
 import pandas as pd
 

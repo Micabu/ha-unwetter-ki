@@ -151,7 +151,7 @@ def _ausrichten(hh, key, t, ersatz):
     except Exception:
         return ersatz
 
-# v2.9.4 (O1): Name = nächster größerer Ort, Richtung in Grad, Abstand in km
+# v2.9.5 (O1): Name = nächster größerer Ort, Richtung in Grad, Abstand in km
 RING = (("Sektor Nord (Kirchdorf)", 0, 5), ("Sektor Ost (Freising)", 90, 5), ("Sektor Süd (Neufahrn)", 180, 5), ("Sektor West (Kranzberg)", 270, 5),
         ("Fern NW (Ilmmünster)", 315, 15), ("Fern NO (Attenkirchen)", 45, 15), ("Fern SO (Eichenried)", 135, 15), ("Fern SW (Haimhausen)", 225, 15))
 
@@ -165,7 +165,7 @@ def _messpunkte(ort, lat, lon):
     return p
 
 def _modell_status(hh, jetzt):
-    """v2.9.4: Zustand je Wettermodell für die drei Punkte der Webseite, VOR dem Auffüllen von Lücken geprüft
+    """v2.9.5: Zustand je Wettermodell für die drei Punkte der Webseite, VOR dem Auffüllen von Lücken geprüft
     (danach ist ein Ausfall nicht mehr erkennbar): ok | ausfall | unplausibel, bezogen auf die nächsten 3 Stunden."""
     erg = {}
     for m in waechter.MODELLE:
@@ -649,7 +649,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     hang_flut = (max_1h >= eff_1h) or (max_r3h >= eff_3h) or (dwd_stark and extrem_boden) or dauer_rot
     sturm_alarm = max_boeen >= settings["sturm_alarm"] or dwd_sturm
     hagel_alarm = (max_cape >= 1500 and (max_r3h >= 3.0 or max_1h >= 2.0)) or dwd_hagel
-    # v2.9.4 (O4): alle akuten Gefahren für den passenden Handlungssatz auf der Webseite (alarm_typ nennt nur die wichtigste)
+    # v2.9.5 (O4): alle akuten Gefahren für den passenden Handlungssatz auf der Webseite (alarm_typ nennt nur die wichtigste)
     gefahren_rot = [g for g, an in (("FLUT", hang_flut), ("HAGEL", hagel_alarm), ("STURM", sturm_alarm)) if an]
     alarm_typ = "FLUT" if hang_flut else ("HAGEL" if hagel_alarm else ("STURM" if sturm_alarm else "ALLGEMEIN"))
     nahe_grenze = (max_1h >= eff_1h * 0.8) or (max_r3h >= eff_3h * 0.8) or (max_saett >= settings["boden_schwelle"] - 5) or (max_boeen >= settings["sturm_alarm"] * 0.85)
@@ -815,7 +815,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.4", "testmodus": testmodus,
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.7", "testmodus": testmodus,
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": "ok" in modell_status.values(), "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
         "radar_vorschau": radar_vorschau,
