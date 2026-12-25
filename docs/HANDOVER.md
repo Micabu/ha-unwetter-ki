@@ -125,6 +125,12 @@
 * Sensoren „Wächter-KI: Gelerntes (alle Sparten)“, „Pegel-Vorschläge für Flut-Tage“; `status.sparten_lernen` für die Webseite.
 * Tests: `tests/test_sparten.py` (7), gesamt 46, nur Sandbox.
 
+## v2.9.5 (25.12.2026) – Radar sah nie Regen (Bright-Sky-Position)
+* Tägliche Prüfung 24.12.: DWD-Station bis 1,6 mm/h Dauerregen, Radar an allen Punkten den ganzen Tag 0,0 (auch nie > 0 seit v2.8.0).
+* Ursache: `latlon_position` von Bright Sky /radar ist relativ zur bbox (z. B. bbox [901,675,907,681], x=2,55, y=3,27). `waechter.radar_brightsky` zog die bbox nochmals ab -> negativer Index -> leeres 3x3-Fenster -> 0,0. Der Test nutzte dasselbe falsche Format und war deshalb grün.
+* Fix: Position relativ zur bbox nehmen (Absolutwerte weiter verstanden), Position außerhalb -> Warnung + Punkt übersprungen. Tests auf echtes Format umgestellt, +2 Tests (64 grün).
+* Wirkung: Radar-Regel (lokale Zellen, 01.09.24-Fall), Radar-Vorschau 60 min und Kontrolllicht arbeiten wieder mit echten Werten.
+
 ## v2.9.4 (22.12.2026) – Kontrolllicht-Fehlalarm durch negative Modellwerte (Testplan M12)
 * ECMWF liefert bei Trockenheit Rundungswerte knapp unter 0 (-0,03 mm). Die M3-Prüfung (v2.9.2) zählte sie als „unmöglich“ -> Kontrolllicht dauerhaft GELB, Wächter-KI -10 Punkte je Lauf (Tagesnote 75).
 * Jetzt: Werte bis 0,5 unter der Untergrenze still auf die Untergrenze; nur echte Ausreißer werden gemeldet, mit Vorzeichen. Ampel war nie betroffen. Tests: 62.

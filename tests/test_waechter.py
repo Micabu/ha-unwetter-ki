@@ -13,7 +13,7 @@ from tests.test_review_fixes import Basis, Resp, make_get, uk, CFG_ENTRY, DATEN 
 from unwetter_ki import waechter
 
 
-def bs_radar(jetzt_mm5=0.0, vorschau_mm5=0.0, roh=None):
+def bs_radar(jetzt_mm5=0.0, vorschau_mm5=0.0, roh=None, pos=None):
     """Bright-Sky-/radar-Antwort: 11x11-Ausschnitt, Punkt in der Mitte. Werte in mm je 5 min."""
     now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
     now -= timedelta(minutes=now.minute % 5)
@@ -24,7 +24,8 @@ def bs_radar(jetzt_mm5=0.0, vorschau_mm5=0.0, roh=None):
         m[5, 5] = int(round(v * 100)) if roh is None else v
         recs.append({"timestamp": (now + timedelta(minutes=5 * k)).isoformat(), "source": "RADOLAN::RV::test",
                      "precipitation_5": base64.b64encode(zlib.compress(m.tobytes())).decode()})
-    return {"radar": recs, "bbox": [100, 200, 110, 210], "latlon_position": {"x": 205.2, "y": 104.8}, "geometry": {}}
+    # echtes Bright-Sky-Format: latlon_position relativ zur bbox (Abfrage 25.12.2026: bbox [901,675,907,681], x=2.551, y=3.265)
+    return {"radar": recs, "bbox": [100, 200, 110, 210], "latlon_position": pos or {"x": 5.2, "y": 5.8}, "geometry": {}}
 
 
 def get_mit_radar(radar_json, **kw):
@@ -61,6 +62,18 @@ class TestRadar(Basis):
         self.assertEqual(w["A"], 6.0)                      # 12 x 0,5 mm
         self.assertEqual(v["A"]["naechste_60min_mm"], 12.0)  # 12 x 1,0 mm
         self.assertEqual(v["A"]["jetzt_mm_h"], 6.0)
+
+    def test_altes_absolutformat(self):
+        with mock.patch("requests.get", side_effect=lambda *a, **k: Resp(bs_radar(0.5, 1.0, pos={"x": 205.2, "y": 105.8}))):
+            w, ok, v = waechter.radar_brightsky({"A": (48.4, 11.7)})
+        self.assertEqual(w["A"], 6.0)
+
+    def test_leichter_dauerregen_nicht_null(self):
+        """24.12.2026: Station 1,6 mm/h, Radar meldete 0,0 (Index außerhalb der bbox)."""
+        with mock.patch("requests.get", side_effect=lambda *a, **k: Resp(bs_radar(0.02, 0.02))):
+            w, ok, v = waechter.radar_brightsky({"A": (48.4, 11.7)})
+        self.assertTrue(ok)
+        self.assertGreater(w["A"], 0.0)
 
     def test_fehlwert_5min(self):
         with mock.patch("requests.get", side_effect=lambda *a, **k: Resp(bs_radar(roh=65535))):

@@ -80,7 +80,15 @@ def radar_brightsky(punkte, abstand_m=6000, timeout=15):
             if not (bb and pos and recs):
                 continue
             hoehe, breite = bb[2] - bb[0] + 1, bb[3] - bb[1] + 1
-            zy, zx = int(round(pos["y"] - bb[0])), int(round(pos["x"] - bb[1]))
+            # latlon_position ist relativ zur bbox (z. B. bbox [901,675,907,681], pos x=2.55 y=3.27).
+            # Bis v2.9.4 wurde bb abgezogen -> negativer Index -> leeres Fenster -> Radar immer 0,0 (Prüfung 24.12.).
+            py, px = float(pos["y"]), float(pos["x"])
+            if not (0 <= py < hoehe and 0 <= px < breite):  # Absolutwerte (altes Format) weiter verstehen
+                py, px = py - bb[0], px - bb[1]
+            zy, zx = int(py), int(px)
+            if not (0 <= zy < hoehe and 0 <= zx < breite):
+                _LOGGER.warning("Bright-Sky-Radar %s: Position %s außerhalb bbox %s", name, pos, bb)
+                continue
             vergangen, kuenftig = [], []
             for rec in recs:
                 m = _radar_matrix(rec, hoehe, breite)
