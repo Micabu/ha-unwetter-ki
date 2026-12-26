@@ -109,6 +109,8 @@ def sende_ha_wecker(cfg, titel, text, leise=False):
 ENTWARNUNG_NACH_SEK = 1140  # 3 ruhige Läufe in Folge (0, 10, 20 min), vorher keine Entwarnung
 REGEN_ESKALATION_SEK = 1500  # deutlich mehr Regen: frühestens nach 25 min erneut alarmieren
 
+HINWEIS = "Automatische private Vorhersage, Fehlwarnungen sind möglich. Bitte auch die amtlichen Warnungen beachten (DWD, NINA)."
+
 def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True):
     """daten_ok=False (Wetterdienste ausgefallen/Ersatzbetrieb): ein laufender Alarm wird NICHT entwarnt (v2.9.7)."""
     # v2.9.1: Testmodus hat einen eigenen Alarm-Zustand -> nach dem Test keine Entwarnung an die Gruppe
@@ -145,8 +147,8 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True):
             pfx = "ki_test" if ("TEST-ALARM" in begr or cfg.get("_testmodus")) else "ki"
             kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
             mentions = (cfg.get(CONF_TG_MENTIONS) or "").strip()
-            ok = sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – DAUERT AN' if leise else ''}</b>\n{begr}\n{mod_txt}{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb, leise=leise)
-            if not st.get("offen") or seit > 3600: sende_ha_wecker(cfg, f"🚨 UNWETTER-ALARM ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – dauert an' if leise else ''}", begr, leise=leise)
+            ok = sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – DAUERT AN' if leise else ''}</b>\n{begr}\n{mod_txt}\n<i>ℹ️ {HINWEIS}</i>{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb, leise=leise)
+            if not st.get("offen") or seit > 3600: sende_ha_wecker(cfg, f"🚨 UNWETTER-ALARM ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – dauert an' if leise else ''}", f"{begr}\n{HINWEIS}", leise=leise)
             if typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!", leise=leise)
             elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!", leise=leise)
             elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!", leise=leise)

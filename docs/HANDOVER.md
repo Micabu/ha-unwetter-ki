@@ -131,6 +131,7 @@
 * Moorboden (erster Fund der Test-Kopie, 26.12.): Der neue Punkt Eichenried liegt im Erdinger Moos (0,66 m³/m³) und meldete dauerhaft 100 % und KI-Risiko 99 %. Punkte über 0,55 gelten dauerhaft als Moor (`moor` im Boden-Cache, `moorboden` in status.json) und übernehmen die Bodenfeuchte des Heimatpunkts. Ihr Regen und Wind zählen weiter.
 * Alarmregeln (Michael 26.12.): DWD „STURMBÖEN“ und DWD-Gewitter bei vollem Boden nur noch GELB. ROT bleiben schwere Sturmböen/Orkan, Starkregen/Dauerregen bei vollem Boden, schwere Gewitter/Hagel und alle eigenen Grenzwerte. Stündliche Wiederholung derselben Gefahr ohne Ton („DAUERT AN“); neue Gefahr, +5 mm Regen oder ein nachgeholter Alarm klingeln weiter.
 * Fernring (15 km) löst allein höchstens GELB aus (`fern_alarm`), ROT nur durch Ort und Nahring (5 km), Radar und DWD. Rückblick E3 (alte Messpunkte): 16,5 auf 10,5 ROT-Tage/Jahr ohne Ereignis, weiter 4 von 6 Fluten.
+* Jeder ROT-Alarm trägt den Satz, dass Fehlwarnungen möglich sind und amtliche Warnungen gelten (`helpers.HINWEIS`, Michael 26.12.).
 * `kopie/`: Startprogramm für den Parallelbetrieb auf dem Pi (`/config/waechter_kopie`), sendet nichts, liest den laufenden Wächter nur. Vergleich in `protokoll/vergleich.csv`, `--stand` und `--probe`. Ende: Paketdatei löschen, YAML neu laden.
 * Tests: `test_v300.py` (17), `test_kopie.py` (3), gesamt 115.
 
