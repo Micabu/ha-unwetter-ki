@@ -14,6 +14,8 @@
           "github_token": "Optional: GitHub Token",
           "telegram_mentions": "Optional: Telegram @Erwähnungen bei ROT (z.B. @Max @Anna)",
           "ha_notify_service": "Optional: HA App Wecker-Dienst (z.B. notify.mobile_app_iphone)",
+          "bark_keys": "Optional: iPhone-Alarm über Bark, Schlüssel mit Komma getrennt (der erste ist dein Testgerät)",
+          "ntfy_topic": "Optional: Android-Alarm über ntfy, Kanalname",
           "heartbeat_url": "Optional: 24/7 Heartbeat-URL (z.B. Healthchecks.io)"
         }
       },
@@ -46,6 +48,8 @@
           "github_token": "Optional: GitHub Token",
           "telegram_mentions": "Optional: Telegram @Erwähnungen bei ROT (z.B. @Max @Anna)",
           "ha_notify_service": "Optional: HA App Wecker-Dienst (z.B. notify.mobile_app_iphone)",
+          "bark_keys": "Optional: iPhone-Alarm über Bark, Schlüssel mit Komma getrennt (der erste ist dein Testgerät)",
+          "ntfy_topic": "Optional: Android-Alarm über ntfy, Kanalname",
           "heartbeat_url": "Optional: 24/7 Heartbeat-URL (z.B. Healthchecks.io)"
         }
       }

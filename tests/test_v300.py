@@ -1,8 +1,9 @@
 """v3.0.0: Waldbrand-Ring, Regenfaktor, keine Löschung. Offline, nur Sandbox."""
-import json, os, unittest
+import json, os, time, unittest
 from datetime import datetime, timedelta
 from unittest import mock
-from test_review_fixes import Basis, CFG_ENTRY, DATEN, STORE, helpers, uk
+import requests
+from test_review_fixes import Basis, CFG_ENTRY, DATEN, Resp, STORE, helpers, uk
 from test_v297 import V297, HEIM
 from unwetter_ki import sparten, waechter
 
@@ -148,6 +149,42 @@ class TestFernring(V297):
         voll = uk._messpunkte(HEIM, CFG_ENTRY["latitude"], CFG_ENTRY["longitude"])
         with mock.patch.object(uk, "_messpunkte", lambda *a: {k: v for k, v in voll.items() if k not in nah}):
             self.assertEqual(self.l(boeen=100.0)[0]["ampel"], "ROT")
+
+
+class TestWeckruf(V297):
+    """Bark/ntfy: neuer Alarm laut, Wiederholung und Entwarnung leise, Testmodus nie ans Dorf, Ausfall stört Telegram nicht."""
+    CFG = {**CFG_ENTRY, "ha_notify_service": "", "bark_keys": "K1, K2,", "ntfy_topic": "dorf"}
+
+    def alarm(self, ampel="ROT", typ="STURM", minute=0, cfg=None, kaputt=False):
+        rufe = []
+        def post(url, json=None, **kw):
+            rufe.append((url, json))
+            if kaputt and "telegram" not in url: raise requests.ConnectionError("aus")
+            return Resp({"ok": True})
+        with mock.patch("requests.post", side_effect=post), mock.patch.object(helpers.time, "sleep"), mock.patch.object(helpers.time, "time", lambda t=time.time() + minute * 60: t):
+            helpers.alarm_manager(cfg or self.CFG, ampel, typ, "Böen 100", "", 0, 100)
+        return [j for u, j in rufe if "day.app" in u], [j for u, j in rufe if "ntfy" in u], [j for u, j in rufe if "telegram" in u]
+
+    def test_neu_laut_dann_leise(self):
+        b, n, _ = self.alarm()
+        self.assertEqual([(x["device_keys"], x["level"], x["call"]) for x in b], [(["K1", "K2"], "critical", "1")]); self.assertEqual([(x["topic"], x["priority"]) for x in n], [("dorf", 5)])
+        self.assertIn("Fehlwarnungen sind möglich", b[0]["body"])
+        self.assertEqual(self.alarm(minute=20)[:2], ([], []))
+        b, n, _ = self.alarm(minute=61); self.assertEqual((b[0]["level"], "call" in b[0], n[0]["priority"]), ("passive", False, 2))
+        self.alarm("GRUEN", minute=70); b, n, _ = self.alarm("GRUEN", minute=95); self.assertEqual((b[0]["title"], b[0]["level"], n[0]["priority"]), ("✅ Entwarnung", "passive", 2))
+
+    def test_testmodus_weckt_nur_testgeraet(self):
+        b, n, _ = self.alarm(cfg=helpers.test_cfg({**self.CFG, "telegram_test_chat_id": "7"})); self.assertEqual((b[0]["device_keys"], n), (["K1"], []))
+        self.assertTrue(b[0]["title"].startswith("TEST"))
+
+    def test_probealarm_ist_als_test_erkennbar(self):
+        b, _, _ = self.alarm(typ="TEST"); self.assertIn("TEST-ALARM", b[0]["title"])
+
+    def test_ausfall_stoert_telegram_nicht(self):
+        b, n, t = self.alarm(kaputt=True); self.assertEqual((len(b), len(n)), (2, 2)); self.assertGreaterEqual(len(t), 3)
+
+    def test_ohne_eintrag_kein_aufruf(self):
+        self.assertEqual(self.alarm(cfg=CFG_ENTRY)[:2], ([], []))
 
 
 if __name__ == "__main__":

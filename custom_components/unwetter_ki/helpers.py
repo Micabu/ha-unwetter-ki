@@ -2,7 +2,7 @@ import asyncio
 import logging, base64, json, os, re, time, tempfile, shutil, threading
 from datetime import datetime, timedelta
 import requests
-from .const import DATEN_DIR, DATEN_DATEIEN, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY, CONF_TG_TEST_CHAT
+from .const import DATEN_DIR, DATEN_DATEIEN, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY, CONF_TG_TEST_CHAT, CONF_BARK_KEYS, CONF_NTFY_TOPIC
 
 _LOGGER = logging.getLogger(__name__)
 TG_BASE = "https://" + "api.tele" + "gram.org/bot"
@@ -106,6 +106,28 @@ def sende_ha_wecker(cfg, titel, text, leise=False):
     except Exception as err:
         _LOGGER.error(f"HA-App Wecker Fehler ({srv}): {err}")
 
+BARK_URL, NTFY_URL = "https://api." + "day.app/push", "https://" + "ntfy.sh/"
+
+def sende_weckruf(cfg, titel, text, leise=False):
+    """v3.0.0: lauter Alarm für Handys ohne Home Assistant, auch bei Stummschaltung (Bark = iPhone 30 s Dauerton, ntfy = Android).
+    Im Testmodus klingelt nur das erste iPhone der Liste, nie das Dorf. Ein Ausfall stört Telegram nicht."""
+    keys = [k.strip() for k in (cfg.get(CONF_BARK_KEYS) or "").split(",") if k.strip()]
+    topic = (cfg.get(CONF_NTFY_TOPIC) or "").strip()
+    if cfg.get("_testmodus"):
+        keys, topic, titel = keys[:1], "", "TEST: " + titel
+    ton = {"level": "passive"} if leise else {"level": "critical", "volume": "10", "call": "1", "sound": "alarm"}
+    auftraege = [("Bark", BARK_URL, {"title": titel, "body": text, "group": "Unwetter", "device_keys": keys[i:i + 50], **ton}) for i in range(0, len(keys), 50)]
+    if topic:
+        auftraege.append(("ntfy", NTFY_URL, {"topic": topic, "title": titel, "message": text, "priority": 2 if leise else 5}))
+    for name, url, payload in auftraege:
+        for versuch in range(2):
+            try:
+                requests.post(url, json=payload, timeout=10).raise_for_status()
+                break
+            except Exception as err:
+                _LOGGER.error("Weckruf %s Fehler: %s", name, err)
+                if versuch == 0: time.sleep(3)
+
 ENTWARNUNG_NACH_SEK = 1140  # 3 ruhige Läufe in Folge (0, 10, 20 min), vorher keine Entwarnung
 REGEN_ESKALATION_SEK = 1500  # deutlich mehr Regen: frühestens nach 25 min erneut alarmieren
 
@@ -148,7 +170,9 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True):
             kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
             mentions = (cfg.get(CONF_TG_MENTIONS) or "").strip()
             ok = sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – DAUERT AN' if leise else ''}</b>\n{begr}\n{mod_txt}\n<i>ℹ️ {HINWEIS}</i>{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb, leise=leise)
-            if not st.get("offen") or seit > 3600: sende_ha_wecker(cfg, f"🚨 UNWETTER-ALARM ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – dauert an' if leise else ''}", f"{begr}\n{HINWEIS}", leise=leise)
+            if not st.get("offen") or seit > 3600:
+                for sende in (sende_ha_wecker, sende_weckruf):
+                    sende(cfg, f"🚨 {'TEST-ALARM' if typ == 'TEST' else 'UNWETTER-ALARM'} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – dauert an' if leise else ''}", f"{begr}\n{HINWEIS}", leise=leise)
             if typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!", leise=leise)
             elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!", leise=leise)
             elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!", leise=leise)
@@ -168,6 +192,7 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True):
     elif st.get("active"):
         for k in ("ruhig_seit", "ohne_daten", "offen"): st.pop(k, None)
         sende_telegram(cfg, f"✅ <b>ENTWARNUNG:</b> Akute Unwettergefahr ist vorüber.")
+        sende_weckruf(cfg, "✅ Entwarnung", "Akute Unwettergefahr ist vorüber.", leise=True)
         st.update({"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""})
         _atomic_json_write(st_f, st)
 

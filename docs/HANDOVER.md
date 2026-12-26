@@ -132,8 +132,9 @@
 * Alarmregeln (Michael 26.12.): DWD „STURMBÖEN“ und DWD-Gewitter bei vollem Boden nur noch GELB. ROT bleiben schwere Sturmböen/Orkan, Starkregen/Dauerregen bei vollem Boden, schwere Gewitter/Hagel und alle eigenen Grenzwerte. Stündliche Wiederholung derselben Gefahr ohne Ton („DAUERT AN“); neue Gefahr, +5 mm Regen oder ein nachgeholter Alarm klingeln weiter.
 * Fernring (15 km) löst allein höchstens GELB aus (`fern_alarm`), ROT nur durch Ort und Nahring (5 km), Radar und DWD. Rückblick E3 (alte Messpunkte): 16,5 auf 10,5 ROT-Tage/Jahr ohne Ereignis, weiter 4 von 6 Fluten.
 * Jeder ROT-Alarm trägt den Satz, dass Fehlwarnungen möglich sind und amtliche Warnungen gelten (`helpers.HINWEIS`, Michael 26.12.).
+* Weckruf (Michael 26.12.): `helpers.sende_weckruf` klingelt auch bei stummem Handy, Bark fürs iPhone (30 s Dauerton) und ntfy für Android. Felder `bark_keys`, `ntfy_topic` in der Integration. Testmodus erreicht nur den ersten Bark-Schlüssel. ntfy-Kanäle auf dem öffentlichen Server kann jeder beschreiben, der den Namen kennt: für größere Gruppen eigener Server nötig.
 * `kopie/`: Startprogramm für den Parallelbetrieb auf dem Pi (`/config/waechter_kopie`), sendet nichts, liest den laufenden Wächter nur. Vergleich in `protokoll/vergleich.csv`, `--stand` und `--probe`. Ende: Paketdatei löschen, YAML neu laden.
-* Tests: `test_v300.py` (17), `test_kopie.py` (3), gesamt 115.
+* Tests: `test_v300.py` (22), `test_kopie.py` (3), gesamt 120.
 
 ## v2.9.7 (vorbereitet 26.12.2026, NICHT eingespielt) – Alarm-Sicherheit
 * Entwarnung: erst nach 3 ruhigen Läufen (20 min) und nur, wenn mindestens 5 Punkte vollständige Daten haben. Vorher löste ein Datenausfall während ROT eine ENTWARNUNG aus. Im Testmodus weiter sofort.

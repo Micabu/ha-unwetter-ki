@@ -12,6 +12,9 @@ DEFAULT_RADIUS = 2.5
 CONF_HEARTBEAT_URL = "heartbeat_url"
 CONF_TG_MENTIONS = "telegram_mentions"
 CONF_HA_NOTIFY = "ha_notify_service"
+# v3.0.0: lauter Alarm auch bei stummem Handy, ohne Home Assistant auf dem Handy
+CONF_BARK_KEYS = "bark_keys"    # iPhone: Geräteschlüssel mit Komma getrennt, der erste ist das Testgerät
+CONF_NTFY_TOPIC = "ntfy_topic"  # Android: Kanalname
 # v2.9.1 (Testplan E15): eigener Test-Chat, Testmodus und Test-Knöpfe senden nur dorthin
 CONF_TG_TEST_CHAT = "telegram_test_chat_id"
 
