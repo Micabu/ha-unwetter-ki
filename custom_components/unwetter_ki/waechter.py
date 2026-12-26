@@ -20,7 +20,7 @@ WETTER_DB = "/config/.storage/unwetter_ki_daten.db"
 MODELLE = ("icon_d2", "ecmwf_ifs025", "gfs_seamless")
 MODELL_NAME = {"icon_d2": "ICON-D2", "ecmwf_ifs025": "ECMWF", "gfs_seamless": "GFS"}
 VORLAUF_MAX = 48
-AUFBEWAHRUNG_TAGE = 400
+AUFBEWAHRUNG_TAGE = None  # Michael 22.12.: KI-Daten nie löschen (vorher 400 Tage); Zahl = Tage bis zur Löschung
 
 # ---------------------------------------------------------------- Obergrenzen (Punkt 4)
 GRENZEN = {"regen": (0.0, 150.0), "temp": (-40.0, 45.0), "druck": (900.0, 1080.0), "boeen": (0.0, 250.0),
@@ -179,6 +179,8 @@ def archiviere(serien, idx_now, gewichte, station, entscheidung, pfad=None):
 
 
 def aufraeumen(pfad=None):
+    if not AUFBEWAHRUNG_TAGE:
+        return
     con = _con(pfad)
     try:
         grenze = (datetime.now() - timedelta(days=AUFBEWAHRUNG_TAGE)).strftime("%Y-%m-%dT%H:%M")

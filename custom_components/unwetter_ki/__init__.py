@@ -523,6 +523,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             }
             try: mos_data = json.load(open("/config/.storage/unwetter_ki_mos.json", encoding="utf-8"))
             except Exception: mos_data = {"bias": {}, "treffer_quote": {}}
+            # v3.0.0: ohne genug Stationsmessungen Faktor 1,0. Der Wert der alten Schätzung (Modell gegen Modell) lag bei 1,5
+            mos_data = {**mos_data, "bias": {m: 1.0 for m in waechter.MODELLE}}
             if (wg.get("anteil_messung_pct") or 0) > 0:
                 mos_data = {**mos_data, "bias": wg["bias"], "modell_gewichte": wg["gewichte"], "quelle": "DWD-Station Weihenstephan"}
             press_all, rh_all, pprob_all = col("pressure_msl"), col("relative_humidity_2m"), col("precipitation_probability")
@@ -843,11 +845,11 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
         "modell_status": modell_status, "gefahren_rot": gefahren_rot,
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "forecast_7d": forecast_7d, "ki_mos": mos_data, "chart_24h": chart_24h,
-        "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": min(100, round((wb_st/5.0)*100))},
+        "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": round((wb_st - 1) / 4 * 100)},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.7", "testmodus": testmodus,
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "3.0.0", "testmodus": testmodus,
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": "ok" in modell_status.values(), "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
         "radar_vorschau": radar_vorschau,

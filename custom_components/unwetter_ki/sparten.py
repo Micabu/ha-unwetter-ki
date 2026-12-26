@@ -212,8 +212,10 @@ def tagesjob(bis=None, pfad=None):
         erg["pegel"], anstiege = pegel_lernen(con, bis)
         erg["glaette"] = glaette_abgleich(con, bis)
         erg["waldbrand"] = waldbrand_abgleich(con, bis, alt=(alt.get("waldbrand") or {}).get("ausgleich", 0))
-        con.execute("DELETE FROM pegel WHERE zeit < ?", ((bis - timedelta(days=waechter.AUFBEWAHRUNG_TAGE)).strftime("%Y-%m-%dT%H:%M"),))
-        con.execute("DELETE FROM sparte WHERE zeit < ?", ((bis - timedelta(days=waechter.AUFBEWAHRUNG_TAGE)).strftime("%Y-%m-%dT%H:%M"),))
+        if waechter.AUFBEWAHRUNG_TAGE:
+            alt_grenze = (bis - timedelta(days=waechter.AUFBEWAHRUNG_TAGE)).strftime("%Y-%m-%dT%H:%M")
+            con.execute("DELETE FROM pegel WHERE zeit < ?", (alt_grenze,))
+            con.execute("DELETE FROM sparte WHERE zeit < ?", (alt_grenze,))
         con.commit()
     finally:
         con.close()

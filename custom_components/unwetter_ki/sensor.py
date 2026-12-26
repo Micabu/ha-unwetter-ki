@@ -49,6 +49,7 @@ SENSOREN = [
 ]
 
 GEFAHREN = ("glatteis", "uv", "waldbrand", "hitze", "spaetfrost")
+MIN_REGENSTUNDEN = 5
 STUFE_ZAHL = {"GRUEN": 0, "GELB": 1, "ORANGE": 2, "ROT": 3}
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -134,12 +135,21 @@ class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
         if self._key == "waechter_pegel_vorschlag": return len(w.get("pegel_vorschlaege") or [])
         if self._key.startswith("treffer_"):
             guete = (((b.get("modellgewichte") or {}).get("guete")) or {}).get(self._key[8:]) or {}
+            if self._regenstunden(b) < MIN_REGENSTUNDEN:
+                return None  # v3.0.0: aus 1-4 Regenstunden entstanden Werte wie 100/0/0 %
             return round(guete["csi"] * 100) if guete.get("csi") is not None else None
         return None
+
+    @staticmethod
+    def _regenstunden(b):
+        return (b.get("modellgewichte") or {}).get("regenstunden") or 0
 
     def _waechter_attr(self, d):
         w = d.get("_ha") or {}
         b = w.get("bericht") or {}
+        if self._key.startswith("treffer_"):
+            n = self._regenstunden(b)
+            return {"regenstunden": n, "hinweis": "" if n >= MIN_REGENSTUNDEN else f"Noch zu wenig Daten ({n} von {MIN_REGENSTUNDEN} Regenstunden)"}
         if self._key == "waechter_note":
             return {"datum": b.get("datum"), "stufe": b.get("stufe"), "punkte": b.get("punkte"), "verfuegbarkeit_pct": b.get("verfuegbarkeit_pct")}
         if self._key == "waechter_vertrauen":
