@@ -21,6 +21,9 @@ PLATFORMS = ["sensor", "number", "select", "button", "switch"]
 # Vorher sm/0.42 -> an 71 % aller Tage ">= 80 % voll", Guardrail praktisch dauerhaft aktiv. Jetzt 31 %.
 BODEN_TROCKEN_M3, BODEN_NASS_M3 = 0.15, 0.45
 
+BODEN_CACHE = "/config/.storage/unwetter_ki_boden_cache.json"
+BODEN_CACHE_MAX_H = 72  # Bodenfeuchte ändert sich langsam: im Ersatzbetrieb letzten Wert weiter nutzen
+
 def _boden_pct(sm):
     return min(100, max(0, round((float(sm) - BODEN_TROCKEN_M3) / (BODEN_NASS_M3 - BODEN_TROCKEN_M3) * 100)))
 
@@ -427,17 +430,26 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     # v2.9.2 (Testplan M1): nach 2 gescheiterten Open-Meteo-Abrufen Rest direkt über Bright Sky,
     # sonst dauert ein Lauf bei langsamem Open-Meteo bis 12 min (länger als der 10-Minuten-Takt)
     om_fehler = 0
+    # v2.9.7: Bright Sky kennt keine Bodenfeuchte -> letzten bekannten Wert je Punkt weiterführen (vorher 0 % Boden)
+    boden_cache, ersatz = _lade_json(BODEN_CACHE, {}), set()
     for name, (plat, plon) in punkte.items():
         # FIX K3: Open-Meteo -> Brightsky-Fallback -> Punkt überspringen; kein Abbruch des ganzen Laufs
         om_ok = om_fehler < 2
-        res = (_get_json(url_met, params={"latitude": plat, "longitude": plon, "past_days": 2, "forecast_days": 7, "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl,sunshine_duration", "timezone": "Europe/Berlin", "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"}, timeout=20)) if om_ok else {}
+        # v2.9.7: 14 Tage Rückblick am Heimatpunkt; mit 2 Tagen kam "trocken_tage" nie über 2 -> Verkrustungs-Regel (ab 5 Tagen)
+        # und Trockenheit im Waldbrand-Index waren wirkungslos
+        rueck = 14 if name == cfg_entry[CONF_ORT] else 2
+        res = (_get_json(url_met, params={"latitude": plat, "longitude": plon, "past_days": rueck, "forecast_days": 7, "hourly": "temperature_2m,dew_point_2m,precipitation,soil_moisture_0_to_7cm,soil_moisture_7_to_28cm,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape,uv_index,et0_fao_evapotranspiration,precipitation_probability,relative_humidity_2m,pressure_msl,sunshine_duration", "timezone": "Europe/Berlin", "current": "temperature_2m,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m"}, timeout=20)) if om_ok else {}
         if om_ok and not res.get("hourly", {}).get("time"): om_fehler += 1
         if not res.get("hourly", {}).get("time"):
-            bs = _get_json("https://api." + "brightsky." + f"dev/weather?lat={plat}&lon={plon}&date={(datetime.now()-timedelta(days=2)).strftime('%Y-%m-%d')}&last_date={(datetime.now()+timedelta(days=5)).strftime('%Y-%m-%d')}", timeout=20).get("weather") or []
+            bs = _get_json("https://api." + "brightsky." + f"dev/weather?lat={plat}&lon={plon}&date={(datetime.now()-timedelta(days=rueck)).strftime('%Y-%m-%d')}&last_date={(datetime.now()+timedelta(days=5)).strftime('%Y-%m-%d')}&tz=Europe/Berlin", timeout=20).get("weather") or []
             if not bs:
                 _LOGGER.warning("Punkt %s übersprungen: Open-Meteo und Brightsky nicht erreichbar", name)
                 continue
-            res = {"hourly": {"time": [x["timestamp"][:16] for x in bs], "temperature_2m": [x.get("temperature") for x in bs], "dew_point_2m": [x.get("dew_point") for x in bs], "precipitation": [x.get("precipitation") for x in bs], "wind_speed_10m": [x.get("wind_speed") for x in bs], "wind_direction_10m": [x.get("wind_direction") for x in bs], "wind_gusts_10m": [x.get("wind_gust") for x in bs], "relative_humidity_2m": [x.get("relative_humidity") for x in bs], "pressure_msl": [x.get("pressure_msl") for x in bs], "sunshine_duration": [(x.get("sunshine") or 0)*60 for x in bs]}}
+            res = {"hourly": {"time": [x["timestamp"][:16] for x in bs], "temperature_2m": [x.get("temperature") for x in bs], "dew_point_2m": [x.get("dew_point") for x in bs], "precipitation": [x.get("precipitation") for x in bs], "wind_speed_10m": [x.get("wind_speed") for x in bs], "wind_direction_10m": [x.get("wind_direction") for x in bs], "wind_gusts_10m": [x.get("wind_gust_speed") for x in bs], "relative_humidity_2m": [x.get("relative_humidity") for x in bs], "pressure_msl": [x.get("pressure_msl") for x in bs], "sunshine_duration": [(x.get("sunshine") or 0)*60 for x in bs]}}
+            ersatz.add(name)
+            bc = boden_cache.get(name) or {}
+            if time.time() - bc.get("ts", 0) < BODEN_CACHE_MAX_H * 3600:
+                res["hourly"].update({"soil_moisture_0_to_7cm": [bc["b1"]] * len(bs), "soil_moisture_7_to_28cm": [bc["b2"]] * len(bs)})
         h = res["hourly"]
         
         # --- LIVE DATEN & RADAR ABRUFEN ---
@@ -462,12 +474,14 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         p_ecmwf = _modell_grenze(_ausrichten(m_res, "precipitation_ecmwf_ifs025", t, p), "regen", ausreisser, f"ECMWF {name}")
         p_gfs = _modell_grenze(_ausrichten(m_res, "precipitation_gfs_seamless", t, p), "regen", ausreisser, f"GFS {name}")
         jetzt = pd.Timestamp.now().floor("h")
-        idx_now = list(t == jetzt).index(True) if (t == jetzt).any() else 48
+        idx_now = list(t == jetzt).index(True) if (t == jetzt).any() else min(rueck * 24, len(t) - 1)
         dauer = 0
         for i in range(idx_now, -1, -1):
             if p.iloc[i] >= 0.2: dauer += 1
             else: break
 
+        if name not in ersatz and "soil_moisture_0_to_7cm" in h and float(b1.iloc[idx_now]) > 0:
+            boden_cache[name] = {"ts": time.time(), "b1": float(b1.iloc[idx_now]), "b2": float(b2.iloc[idx_now])}
         saett = _boden_pct(b1.iloc[idx_now])
         trend = saett - _boden_pct(b1.iloc[max(0, idx_now-3)])
         m_werte = {"icon_d2": round(float(p_icon.iloc[idx_now:idx_now+3].sum()), 1), "ecmwf_ifs025": round(float(p_ecmwf.iloc[idx_now:idx_now+3].sum()), 1), "gfs_seamless": round(float(p_gfs.iloc[idx_now:idx_now+3].sum()), 1)}
@@ -589,11 +603,18 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         r1h_sek = round(max(float(p.iloc[idx_now:idx_now+3].max()), float(radar_mm.get(name, 0.0))), 1); r3h = max(r3h, r1h_sek); orte_erg[name] = {"regen_risiko_prozent": risiko, "regen_3h_mm": r3h, "regen_24h_mm": r24, "regen_1h_mm": r1h_sek, "regen_dauer_std": dauer, "bodensaettigung_prozent": saett, "boeen_kmh": round(boeen, 1)}
         # Alle Messkanäle des Punkts für die Web-Infostation (rein informativ, keine Logik hängt daran)
         _w = lambda s, n=1: round(float(s.iloc[idx_now]), n) if idx_now < len(s) else None
-        orte_erg[name].update({"lat": plat, "lon": plon, "quelle": "Open-Meteo" if "soil_moisture_0_to_7cm" in h else "Bright Sky (Ersatz)",
+        orte_erg[name].update({"lat": plat, "lon": plon, "quelle": "Bright Sky (Ersatz)" if name in ersatz else "Open-Meteo",
             "temp_c": _w(temp), "taupunkt_c": _w(dew), "luftfeuchte_pct": _w(col("relative_humidity_2m"), 0), "druck_hpa": _w(col("pressure_msl")),
             "wind_kmh": _w(w_spd), "wind_dir": _wind_dir(float(w_dir.iloc[idx_now])), "boeen_jetzt_kmh": _w(w_gst), "cape": round(c_max),
             "regen_prob_pct": round(float(col("precipitation_probability").iloc[idx_now:idx_now+3].max())), "uv": _w(uv), "regen_jetzt_mm": _w(p),
             "boden_tief_pct": _boden_pct(b2.iloc[idx_now]), "radar_mm_h": radar_mm.get(name), "modelle_3h_mm": m_werte, "ensemble_pct": eps_prob if eps_m else None})
+    _atomic_json_write(BODEN_CACHE, boden_cache)
+    # v2.9.7: fehlt nur der Heimatpunkt, Temperatur/Taupunkt der Nachbarpunkte nehmen (vorher 0 °C -> Glatteis-Alarm im Sommer)
+    if orte_erg and cfg_entry[CONF_ORT] not in orte_erg:
+        med = lambda k: round(float(np.median([v[k] for v in orte_erg.values() if v.get(k) is not None] or [10.0])), 1)
+        agrar.update({"temp": med("temp_c"), "temp_min": med("temp_c"), "taupunkt": med("taupunkt_c")})
+    # Datenlage für Entwarnungen: mindestens 5 Punkte mit vollständigen Daten
+    daten_ok = len(orte_erg) - len(ersatz & set(orte_erg)) >= 5
     max_saett = max((v["bodensaettigung_prozent"] for v in orte_erg.values()), default=0)
     max_boeen = max((v["boeen_kmh"] for v in orte_erg.values()), default=0)
     # v2.9.0: gelernte Korrekturen (Vorhersage gegen Station); Böen nur nach oben
@@ -639,7 +660,11 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     extrem_boden = voll or verkrustet or frost_boden
     eff_1h = 12.0 if (auto_ki and extrem_boden and settings["regen_1h_alarm"] > 12.0) else settings["regen_1h_alarm"]
     eff_3h = 18.0 if (auto_ki and extrem_boden and settings["regen_alarm"] > 18.0) else settings["regen_alarm"]
-    dwd_stark = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STARKREGEN","DAUERREGEN","GEWITTER","UNWETTER"]) for x in dwd)
+    # v2.9.7: "UNWETTER" allein zählte auch Unwetterwarnungen vor Schnee/Orkan als Sturzflut (Michael 17.12.: Schnee nur GELB)
+    _wt = lambda x: (x.get("event", "") + " " + x.get("headline", "")).upper()
+    regen_warnung = lambda x: any(w in _wt(x) for w in ["STARKREGEN", "DAUERREGEN", "GEWITTER"]) or ("TAUWETTER" in _wt(x) and "UNWETTERWARNUNG" in _wt(x))
+    dwd_stark = any(regen_warnung(x) for x in dwd)
+    dwd_text = lambda *ws: next((x["headline"] for x in dwd if any(w in _wt(x) for w in ws)), "")
     dwd_sturm = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STURMBÖEN", "SCHWERE STURM", "ORKAN"]) for x in dwd)
     dwd_hagel = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["HAGEL","SCHWERES GEWITTER"]) for x in dwd)
     # Dauerregen-Regel (Rückwärtstest Dez 2023 verpasst): nur Nahbereich, nur bei vollem Boden
@@ -661,10 +686,13 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("KI-VORALARM / AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
     guard_info = f" (KI-Guardrail aktiv: Schwelle auf {eff_1h}mm/h & {eff_3h}mm/3h gesenkt)" if (auto_ki and extrem_boden and (eff_1h < settings["regen_1h_alarm"] or eff_3h < settings["regen_alarm"])) else ""
     if hang_flut and verkrustet: begr = f"Sturzflut-Alarm: Ausgetrockneter Boden ({max_saett}%, {trock_d}d trocken) kann Starkregen ({max_1h}mm/h, {max_r3h}mm/3h) nicht aufnehmen!{guard_info}"
+    elif hang_flut and max_1h < eff_1h and max_r3h < eff_3h and not dauer_rot: begr = f"DWD: {dwd_text('STARKREGEN', 'DAUERREGEN', 'GEWITTER', 'TAUWETTER')}. Der Boden nimmt kaum noch Wasser auf ({max_saett}%{', gefroren' if frost_boden else ''}), Gefahr von Hangabfluss und vollen Gräben."
     elif hang_flut and frost_boden: begr = f"Sturzflut-Alarm: Gefrorener Boden ({t_akt}°C) leitet Regen ({max_1h}mm/h, {max_r3h}mm/3h) direkt ins Tal!{guard_info}"
     elif hang_flut and dauer_rot and max_1h < eff_1h and max_r3h < eff_3h: begr = f"Dauerregen-Flutalarm: {max_r24}mm in 24h auf gesättigten Boden ({max_saett}%) – Gräben, Bäche und Keller beobachten!"
     elif hang_flut: begr = f"Hangabfluss- & Flutalarm: {'Gesättigter Boden' if voll else 'Boden'} ({max_saett}%) + Starkregen ({max_1h}mm/h, {max_r3h}mm/3h).{guard_info}"
+    elif hagel_alarm and max_cape < 1500: begr = f"DWD: {dwd_text('HAGEL', 'SCHWERES GEWITTER')}. Fahrzeuge und empfindliche Kulturen schützen."
     elif hagel_alarm: begr = f"Hagel- & Schwergewitter-Alarm: Hohe Gewitterenergie (CAPE {int(max_cape)}) im Anmarsch."
+    elif sturm_alarm and max_boeen < settings["sturm_alarm"]: begr = f"DWD: {dwd_text('STURMBÖEN', 'SCHWERE STURM', 'ORKAN')}. Eigene Vorhersage: Böen bis {max_boeen} km/h."
     elif sturm_alarm: begr = f"Sturm-Alarm: Schwere Böen bis {max_boeen} km/h erwartet (Schwelle {settings['sturm_alarm']} km/h)."
     elif rot: begr = f"KI-Unwetter-Warnung: Hohes ML-Risiko ({max_risiko}%) bei {'gesättigtem ' if voll else ''}Boden ({max_saett}%) und einsetzendem Regen ({max_1h}mm/h, {max_r3h}mm/3h)."
     elif dauer_gelb and not ki_voralarm: begr = f"Dauerregen-Hinweis: {max_r24}mm in 24h bei vollem Boden ({max_saett}%). Pegel und Gräben im Blick behalten."
@@ -787,6 +815,10 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         if station.get(k) is not None:
             station[k] = waechter.begrenze(station[k], art, ausreisser, f"Station {k}")
     plausi = _plausi(station, orte_erg.get(cfg_entry[CONF_ORT], {}), radar_ok, radar_mm, len(orte_erg))
+    if orte_erg and not daten_ok:
+        plausi["pruefungen"].append({"check": "Ersatzbetrieb", "stufe": "GELB", "text": "Hauptwetterdienst gestört, Ersatzdaten vom DWD: Boden zuletzt bekannter Wert, Gewitterenergie fehlt"})
+        plausi["stufe"] = max((x["stufe"] for x in plausi["pruefungen"]), key=STUFEN.index)
+        plausi["text"] = "; ".join(x["text"] for x in plausi["pruefungen"] if x["stufe"] != "GRUEN")
     if ausreisser:
         plausi["pruefungen"].append({"check": "Ausreißer", "stufe": "GELB", "text": "Unmögliche Werte aussortiert: " + ", ".join(ausreisser[:5])})
         plausi["stufe"] = max((x["stufe"] for x in plausi["pruefungen"]), key=STUFEN.index)
@@ -845,7 +877,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                                           "waldbrand": (wb_st, wb_dwd)})
     except Exception as err:
         _LOGGER.error("Sparten-Archiv: %s", err)
-    alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen)
+    alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen, daten_ok=daten_ok)
     _atomic_json_write("/config/.storage/unwetter_ki_heartbeat.json", {"last_run": time.time()})
     hb_url = (cfg_entry.get(CONF_HEARTBEAT_URL) or "").strip()
     if hb_url:

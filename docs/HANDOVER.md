@@ -125,6 +125,16 @@
 * Sensoren „Wächter-KI: Gelerntes (alle Sparten)“, „Pegel-Vorschläge für Flut-Tage“; `status.sparten_lernen` für die Webseite.
 * Tests: `tests/test_sparten.py` (7), gesamt 46, nur Sandbox.
 
+## v2.9.7 (vorbereitet 26.12.2026, NICHT eingespielt) – Alarm-Sicherheit
+* Entwarnung: erst nach 3 ruhigen Läufen (20 min) und nur, wenn mindestens 5 Punkte vollständige Daten haben. Vorher löste ein Datenausfall während ROT eine ENTWARNUNG aus. Im Testmodus weiter sofort.
+* Eskalation Sturm -> Flut sofort, deutlich mehr Regen (+5 mm/3h) nach 25 min; war durch die 60-Minuten-Sperre wirkungslos. Stündliche Wiederholung bleibt.
+* Telegram: zweiter Versuch, nicht zugestellter Alarm wird im nächsten Lauf nachgeholt; Token erscheint nicht mehr im Fehlerprotokoll.
+* Ersatzbetrieb (Bright Sky): Feld heißt `wind_gust_speed`, Zeiten mit `tz=Europe/Berlin` (vorher UTC), Bodenfeuchte aus `unwetter_ki_boden_cache.json` (max. 72 h). Kontrolllicht GELB „Ersatzbetrieb“.
+* Fehlt nur der Heimatpunkt: Temperatur der Nachbarpunkte statt 0 °C (vorher Glatteis-Alarm im Sommer möglich).
+* DWD: „UNWETTERWARNUNG“ allein zählt nicht mehr als Sturzflut (Schnee nur GELB, Orkan = STURM). Texte nennen die DWD-Warnung.
+* `trocken_tage`: 14 statt 2 Tage Rückblick am Heimatpunkt, sonst griff die Verkrustungs-Regel (ab 5 Tagen) nie.
+* Tests: `tests/test_v297.py` (15), gesamt 86.
+
 ## v2.9.6 (26.12.2026, Einspielen ab 02.01.2027) – DWD-Glättewarnungen kamen nie an
 * Systemcheck 26.12.: Der Filter der DWD-Warnliste entfernt „GLÄTTE“, die Glätte-Prüfung las aber genau diese Liste. Folge: gelbe DWD-Glättewarnungen ohne Wirkung, Lern-Abgleich immer „0 DWD, n nur KI“ (18.–23.12. warnte der DWD an allen 5 Nachbarpunkten).
 * Fix: Glättewarnungen vor dem Filter merken (`dwd_glaette`) -> Glätte-Kachel und Ampel GELB mit Text „Amtliche DWD-Warnung vor Glätte“, nie ROT (ROT weiter nur Glatteis/Eisregen), keine Telegram-Nachricht. FROST, NEBEL und leichter Schneefall bleiben ausgefiltert.

@@ -58,10 +58,15 @@ def sende_telegram(cfg, text, reply_markup=None, leise=False):
     if tok and cid:
         payload = {"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_notification": bool(leise)}
         if reply_markup: payload["reply_markup"] = reply_markup
-        try:
-            requests.post(f"{TG_BASE}{tok}/sendMessage", json=payload, timeout=10).raise_for_status()
-        except Exception as err:
-            _LOGGER.error(f"Telegram Fehler: {err}")
+        # v2.9.7: zweiter Versuch nach 3 s; False = nicht zugestellt (der Alarm wird im nächsten Lauf nachgeholt)
+        for versuch in range(2):
+            try:
+                requests.post(f"{TG_BASE}{tok}/sendMessage", json=payload, timeout=10).raise_for_status()
+                return True
+            except Exception as err:
+                _LOGGER.error("Telegram Fehler: %s", str(err).replace(str(tok), "***"))
+                if versuch == 0: time.sleep(3)
+        return False
 
 def github_upload(cfg_entry, status):
     repo, token = cfg_entry.get(CONF_GITHUB_REPO), cfg_entry.get(CONF_GITHUB_TOKEN)
@@ -99,7 +104,11 @@ def sende_ha_wecker(cfg, titel, text):
     except Exception as err:
         _LOGGER.error(f"HA-App Wecker Fehler ({srv}): {err}")
 
-def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
+ENTWARNUNG_NACH_SEK = 1140  # 3 ruhige Läufe in Folge (0, 10, 20 min), vorher keine Entwarnung
+REGEN_ESKALATION_SEK = 1500  # deutlich mehr Regen: frühestens nach 25 min erneut alarmieren
+
+def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True):
+    """daten_ok=False (Wetterdienste ausgefallen/Ersatzbetrieb): ein laufender Alarm wird NICHT entwarnt (v2.9.7)."""
     # v2.9.1: Testmodus hat einen eigenen Alarm-Zustand -> nach dem Test keine Entwarnung an die Gruppe
     st_f = "/config/.storage/unwetter_ki_alarm" + ("_test" if cfg.get("_testmodus") else "") + ".json"
     try: st = json.load(open(st_f))
@@ -118,26 +127,40 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen):
         st["orange"] = False
         _atomic_json_write(st_f, st)
     if ampel == "ROT":
-        eskalation = (typ == "FLUT" and st.get("typ") != "FLUT") or (r3h >= st.get("r3h", 0) + 5.0)
-        if not st.get("active") or (now - st.get("last_ts", 0) > 3600) or eskalation:
-            if now - st.get("last_ping_ts", 0) > 3600:
-                titel_map = {"FLUT": "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM", "HAGEL": "🧊🚨 <b>HAGEL- & GEWITTER-ALARM", "STURM": "💨🚨 <b>STURM- & ORKAN-ALARM", "TEST": "🧪🚨 <b>TEST-ALARM / PROBEBETRIEB"}
-                hdr = titel_map.get(typ, "🚨 <b>UNWETTER-ALARM")
-                ts_tag = datetime.now().strftime("%Y-%m-%d %H:%M")
-                pfx = "ki_test" if ("TEST-ALARM" in begr or cfg.get("_testmodus")) else "ki"
-                kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
-                mentions = (cfg.get(CONF_TG_MENTIONS) or "").strip()
-                sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n{mod_txt}{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb)
-                sende_ha_wecker(cfg, f"🚨 UNWETTER-ALARM ({cfg.get(CONF_ORT, 'Sünzhausen')})", begr)
-                if typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!")
-                elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!")
-                elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")
-                time.sleep(10)
-                sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!")
-                if typ != "TEST":
-                    st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ})
-                    _atomic_json_write(st_f, st)
+        if "ruhig_seit" in st or "ohne_daten" in st:
+            for k in ("ruhig_seit", "ohne_daten"): st.pop(k, None)
+            _atomic_json_write(st_f, st)
+        # v2.9.7: Eskalation war durch die 60-Minuten-Sperre wirkungslos (Sturm -> Flut kam bis zu 1 h zu spät)
+        seit = now - st.get("last_ping_ts", 0)
+        neue_flut = bool(st.get("active")) and typ == "FLUT" and st.get("typ") != "FLUT"
+        mehr_regen = bool(st.get("active")) and r3h >= st.get("r3h", 0) + 5.0 and seit > REGEN_ESKALATION_SEK
+        if not st.get("active") or seit > 3600 or neue_flut or mehr_regen or st.get("offen"):
+            titel_map = {"FLUT": "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM", "HAGEL": "🧊🚨 <b>HAGEL- & GEWITTER-ALARM", "STURM": "💨🚨 <b>STURM- & ORKAN-ALARM", "TEST": "🧪🚨 <b>TEST-ALARM / PROBEBETRIEB"}
+            hdr = titel_map.get(typ, "🚨 <b>UNWETTER-ALARM")
+            ts_tag = datetime.now().strftime("%Y-%m-%d %H:%M")
+            pfx = "ki_test" if ("TEST-ALARM" in begr or cfg.get("_testmodus")) else "ki"
+            kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
+            mentions = (cfg.get(CONF_TG_MENTIONS) or "").strip()
+            ok = sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n{mod_txt}{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb)
+            if not st.get("offen") or seit > 3600: sende_ha_wecker(cfg, f"🚨 UNWETTER-ALARM ({cfg.get(CONF_ORT, 'Sünzhausen')})", begr)
+            if typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!")
+            elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!")
+            elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")
+            time.sleep(10)
+            sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!")
+            if typ != "TEST":
+                st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ, "offen": ok is False})
+                _atomic_json_write(st_f, st)
+    elif st.get("active") and not daten_ok:
+        if not st.get("ohne_daten"):
+            sende_telegram(cfg, "⚠️ <b>WETTERDATEN FEHLEN:</b> Der Alarm bleibt bestehen, die Lage kann gerade nicht neu bewertet werden. Bitte amtliche Warnungen (DWD WarnWetter, NINA) beachten.")
+            st["ohne_daten"] = True
+        st.pop("ruhig_seit", None)
+        _atomic_json_write(st_f, st)
+    elif st.get("active") and not cfg.get("_testmodus") and now - st.setdefault("ruhig_seit", now) < ENTWARNUNG_NACH_SEK:
+        _atomic_json_write(st_f, st)  # erst nach 3 ruhigen Läufen entwarnen, sonst Alarm/Entwarnung im Wechsel
     elif st.get("active"):
+        for k in ("ruhig_seit", "ohne_daten", "offen"): st.pop(k, None)
         sende_telegram(cfg, f"✅ <b>ENTWARNUNG:</b> Akute Unwettergefahr ist vorüber.")
         st.update({"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""})
         _atomic_json_write(st_f, st)
