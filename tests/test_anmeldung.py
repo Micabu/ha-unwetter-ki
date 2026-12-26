@@ -16,7 +16,7 @@ class TestAnmeldung(V297):
         super().setUp()
         anmeldung._letzte_probe.clear(); anmeldung._bot.clear()
 
-    def bot(self, *texte, person=5, typ="private", bark=200, cfg=None, aus=()):
+    def bot(self, *texte, person=5, typ="private", bark=200, cfg=None, aus=(), name="Anna <b>"):
         """Nachrichten an den Bot schicken. Gibt (Antworten an die Person, Bark, ntfy, Nachrichten an Michael) zurück."""
         rufe, self.params = [], {}
         def post(url, json=None, **kw):
@@ -29,7 +29,7 @@ class TestAnmeldung(V297):
             return r
         def get(url, params=None, **kw):
             self.params = params
-            return Resp({"ok": True, "result": [{"update_id": 10 + i, "message": {"text": t, "chat": {"id": person, "type": typ}}} for i, t in enumerate(texte)]})
+            return Resp({"ok": True, "result": [{"update_id": 10 + i, "message": {"text": t, "chat": {"id": person, "type": typ, "first_name": name}}} for i, t in enumerate(texte)]})
         with mock.patch("requests.post", side_effect=post), mock.patch("requests.get", side_effect=get), mock.patch.object(helpers.time, "sleep"):
             helpers.poll_telegram_feedback(cfg or self.CFG)
         tg = [j for u, j in rufe if u.endswith("/sendMessage")]
@@ -101,6 +101,22 @@ class TestAnmeldung(V297):
     def test_ausfall_von_ntfy_haelt_nicht_auf(self):
         with mock.patch.object(anmeldung, "empfaenger", lambda art: [f"k{i}" for i in range(50)] if art == "a" else []):
             self.assertEqual(len(self.alarm(aus=("ntfy",))[1]), 6)
+
+    def test_betreiber_liste_und_entfernen(self):
+        self.bot(f"/start i_{KEY}", f"/start a_{KANAL}"); self.bot(f"/start i_{KEY2}", person=6, name="Berta")
+        liste = self.bot("Liste", person="7")[0]; self.assertIn("2 iPhone, 1 Android", liste[0]); self.assertIn("1. Anna &lt;b&gt; · iPhone", liste[0]); self.assertIn("3. Berta · iPhone", liste[0])
+        self.assertNotIn(KEY, "".join(liste))
+        antwort = self.bot("Entfernen 1", person="7")[0]; self.assertIn("ist entfernt", antwort[0]); self.assertEqual((anmeldung.empfaenger("i"), anmeldung.empfaenger("a")), ([KEY2], [KANAL]))
+        self.assertIn("2. Anna", antwort[0]); self.assertIn("gibt es nicht", self.bot("entfernen 1", person="7")[0][0]); self.assertIn("Nummer aus der", self.bot("Entfernen", person="7")[0][0])
+        with mock.patch.object(anmeldung, "MAX_JE_PERSON", 200): self.bot(*[f"/start a_uw{i:022d}" for i in range(40)])
+        self.assertTrue(all(len(t) < 4096 for t in self.bot("Liste", person="7")[0]))
+
+    def test_liste_nur_fuer_betreiber(self):
+        self.bot(f"/start i_{KEY}")
+        for cfg in (self.CFG, {**self.CFG, "telegram_test_chat_id": ""}):
+            for text in ("Liste", "Entfernen 1"):
+                antwort = self.bot(text, person=6, cfg=cfg)[0]; self.assertIn("Hier melden Sie sich", antwort[0]); self.assertNotIn("Anna", antwort[0])
+        self.assertEqual(anmeldung.empfaenger("i"), [KEY])
 
     def test_botname_im_status_ohne_schluessel(self):
         self.bot(f"/start i_{KEY}")
