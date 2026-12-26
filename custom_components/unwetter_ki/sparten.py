@@ -18,6 +18,8 @@ EVENTS_DATEI = os.path.join(DATEN_DIR, "gelernte_ereignisse.json")
 # Bäche direkt am Ort: Anstieg in 24 h, ab dem ein Flut-Tag vorgeschlagen wird
 ANSTIEG_VORSCHLAG = {"Moosach (Freising)": 40.0, "Glonn (Hohenkammer)": 40.0}
 STUFEN = ["GRUEN", "GELB", "ORANGE", "ROT"]
+# Bis v2.9.5 kamen DWD-Glättewarnungen nie an: die alten Einträge "glatteis" (amtlich immer 0) zählen nicht mehr mit
+GLAETTE = "glaette"
 GRENZE_TEMP, GRENZE_BOEEN = 3.0, (1.0, 1.3)
 
 
@@ -52,7 +54,7 @@ def lade():
 
 # ---------------------------------------------------------------- Archiv (bei jedem Lauf)
 def archiviere(pegel_region, werte, zeit=None, pfad=None):
-    """werte: {"glatteis": (eigen 0-3, amtlich 0-3|None), "waldbrand": (eigen 1-5, amtlich 1-5|None)}."""
+    """werte: {"glaette": (eigen 0-3, amtlich 0-3|None), "waldbrand": (eigen 1-5, amtlich 1-5|None)}."""
     zeit = zeit or datetime.now().strftime("%Y-%m-%dT%H:%M")
     con = _con(pfad)
     try:
@@ -169,7 +171,7 @@ def abgleich(con, sparte, bis, tage):
 
 
 def glaette_abgleich(con, bis, tage=60):
-    s = abgleich(con, "glatteis", bis, tage)
+    s = abgleich(con, GLAETTE, bis, tage)
     if not len(s):
         return {"stunden": 0}
     s["tag"] = s["zeit"].str[:10]

@@ -54,7 +54,7 @@ class TestPegel(Basis):
             z = (BIS - timedelta(hours=72 - h)).strftime("%Y-%m-%dT%H:%M")
             cm = 60 + (55 if 30 <= h < 40 else 0)  # +55 cm am 17.12.
             sparten.archiviere({"Moosach (Freising)": {"cm": cm}, "Isar (Freising)": {"cm": 200 + (55 if 30 <= h < 40 else 0)}},
-                               {"glatteis": (0, 0)}, zeit=z)
+                               {"glaette": (0, 0)}, zeit=z)
         e = sparten.tagesjob(bis=BIS)
         offen = e["vorschlaege_offen"]
         self.assertEqual(len(offen), 1)  # Isar ist kein Ortsbach -> kein Vorschlag
@@ -73,7 +73,7 @@ class TestWaldbrandGlaette(Basis):
     def test_waldbrand_ausgleich_und_untergrenze(self):
         for d in range(10):
             z = (BIS - timedelta(days=d)).strftime("%Y-%m-%dT12:00")
-            sparten.archiviere({}, {"waldbrand": (2, 3), "glatteis": (1 if d < 3 else 0, 1 if d < 5 else 0)}, zeit=z)
+            sparten.archiviere({}, {"waldbrand": (2, 3), "glaette": (1 if d < 3 else 0, 1 if d < 5 else 0)}, zeit=z)
         e = sparten.tagesjob(bis=BIS)
         self.assertEqual(e["waldbrand"]["ausgleich"], 1)
         self.assertEqual(e["glaette"], {"tage": 10, "beide": 3, "nur_eigen": 0, "nur_dwd": 2})
@@ -86,7 +86,8 @@ class TestWaldbrandGlaette(Basis):
 class TestEinbau(Basis):
     def test_lauf_archiviert_und_meldet(self):
         st = self.lauf()
-        self.assertEqual(st["version"], "2.9.4")
+        mf = os.path.join(os.path.dirname(uk.__file__), "manifest.json")
+        self.assertEqual(st["version"], json.load(open(mf, encoding="utf-8"))["version"])
         self.assertIn("sparten_lernen", st)
         con = sparten._con()
         n = con.execute("SELECT COUNT(*) FROM sparte").fetchone()[0]

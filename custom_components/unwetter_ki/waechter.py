@@ -402,7 +402,7 @@ def tagesbericht(tag=None, schwellen=None, pfad=None):
         elif p["ampel"] == "ROT":
             ok = (regen or 0) >= 0.5 * schwellen.get("regen_1h_alarm", 20) or (mb or 0) >= 0.8 * schwellen.get("sturm_alarm", 85) or (("Glatt" in bg or "Eis" in bg) and (mt or 9) <= 1)
             u = "bestätigt" if ok else "FEHLALARM? Messung deutlich unter ROT-Niveau"
-        elif "Glätte" in bg or "Frost" in bg:
+        elif ("Glätte" in bg or "Frost" in bg) and "DWD" not in bg:
             u = "bestätigt (Frost gemessen)" if (mt if mt == mt else 9) <= 1.0 else f"fraglich: Tiefstwert {mt:.1f} °C"
         elif "DWD" in bg:
             u = "amtliche Warnung übernommen"

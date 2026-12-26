@@ -125,6 +125,12 @@
 * Sensoren „Wächter-KI: Gelerntes (alle Sparten)“, „Pegel-Vorschläge für Flut-Tage“; `status.sparten_lernen` für die Webseite.
 * Tests: `tests/test_sparten.py` (7), gesamt 46, nur Sandbox.
 
+## v2.9.6 (26.12.2026, Einspielen ab 02.01.2027) – DWD-Glättewarnungen kamen nie an
+* Systemcheck 26.12.: Der Filter der DWD-Warnliste entfernt „GLÄTTE“, die Glätte-Prüfung las aber genau diese Liste. Folge: gelbe DWD-Glättewarnungen ohne Wirkung, Lern-Abgleich immer „0 DWD, n nur KI“ (18.–23.12. warnte der DWD an allen 5 Nachbarpunkten).
+* Fix: Glättewarnungen vor dem Filter merken (`dwd_glaette`) -> Glätte-Kachel und Ampel GELB mit Text „Amtliche DWD-Warnung vor Glätte“, nie ROT (ROT weiter nur Glatteis/Eisregen), keine Telegram-Nachricht. FROST, NEBEL und leichter Schneefall bleiben ausgefiltert.
+* Lern-Abgleich: eigene Stufe ohne DWD (`glatt_eigen`) gegen DWD; Abruf fehlgeschlagen -> kein Eintrag. Neuer Archivname `glaette`, die falschen Alt-Einträge `glatteis` bleiben liegen und zählen nicht mehr.
+* Tagesbericht: GELB wegen DWD-Glättewarnung gilt als „amtliche Warnung übernommen“, nicht als fraglich.
+
 ## v2.9.5 (25.12.2026) – Radar sah nie Regen (Bright-Sky-Position)
 * Tägliche Prüfung 24.12.: DWD-Station bis 1,6 mm/h Dauerregen, Radar an allen Punkten den ganzen Tag 0,0 (auch nie > 0 seit v2.8.0).
 * Ursache: `latlon_position` von Bright Sky /radar ist relativ zur bbox (z. B. bbox [901,675,907,681], x=2,55, y=3,27). `waechter.radar_brightsky` zog die bbox nochmals ab -> negativer Index -> leeres 3x3-Fenster -> 0,0. Der Test nutzte dasselbe falsche Format und war deshalb grün.

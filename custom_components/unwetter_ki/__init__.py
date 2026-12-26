@@ -575,8 +575,13 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     max_dauer = max((v["regen_dauer_std"] for v in orte_erg.values()), default=0)
     max_risiko = max((v["regen_risiko_prozent"] for v in orte_erg.values()), default=0)
     dwd = []
+    # v2.9.6: DWD-Glättewarnungen getrennt merken. Der Filter unten hält sie aus der allgemeinen Warnliste heraus,
+    # dadurch sah auch die Glätte-Prüfung sie nie. None = Abruf fehlgeschlagen (dann kein Eintrag im Lern-Abgleich).
+    dwd_glaette = None
     try:
-        for a in requests.get(url_dwd, timeout=10).json().get("alerts", []):
+        dwd_alle = requests.get(url_dwd, timeout=10).json().get("alerts", [])
+        dwd_glaette = any("GLÄTTE" in ((a.get("headline_de") or "") + (a.get("event_de") or "")).upper() for a in dwd_alle)
+        for a in dwd_alle:
             txt = a.get("headline_de") or a.get("event_de", "")
             if txt and not any(x in txt.upper() for x in ["NEBEL", "FROST", "GLÄTTE", "LEICHTEM SCHNEEFALL", "LEICHTER SCHNEEFALL"]) and not (any(w in (txt+a.get("event_de","")).upper() for w in ["WIND", "BÖEN", "BOEEN"]) and not any(w in (txt+a.get("event_de","")).upper() for w in ["STURM", "ORKAN", "GEWITTER", "HAGEL", "REGEN"]) and max_boeen < settings["sturm_hinweis"]):
                 dwd.append({"event": a.get("event_de", ""), "headline": txt})
@@ -645,9 +650,12 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     t_gl, tmin_v, t_hz, _ = sparten.wende_temp_an(t_akt, tmin_v, t_akt, 0.0, {k: v for k, v in sp_korr.items() if k != "boeen_faktor"}, datetime.now().hour)
     # Michael 17.12.: ROT nur bei Glatteis/Eisregen, Schneefall (DWD) nur GELB
     dwd_gl = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["GLATTEIS","EISREGEN"]) for x in dwd)
-    dwd_schnee = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["SCHNEE","GLÄTTE"]) for x in dwd)
-    glatt = "ROT" if (dwd_gl or (-1.5<=t_gl<=0.5 and (max_1h>=1.5 or max_r3h>=3.0))) else ("GELB" if (dwd_schnee or (tmin_v<=0.5 and (max_r3h>=0.2 or abs(t_gl-tp_v)<=1.2 or front_6h>=0.3))) else "GRUEN")
-    gl_txt = "Akute Glatteis-/Eisregengefahr" if glatt=="ROT" else (("Schneeglätte möglich (DWD)" if dwd_schnee else "Reif- & Überfrierungsglätte möglich") if glatt=="GELB" else "Kein Glatteisrisiko")
+    dwd_schnee = any("SCHNEE" in (x.get("event","")+x.get("headline","")).upper() for x in dwd)
+    dwd_glatt_gelb = dwd_schnee or bool(dwd_glaette)
+    # Eigene Einschätzung ohne DWD: nur sie geht in den Lern-Abgleich, sonst vergleicht sich der DWD mit sich selbst
+    glatt_eigen = "ROT" if (-1.5<=t_gl<=0.5 and (max_1h>=1.5 or max_r3h>=3.0)) else ("GELB" if (tmin_v<=0.5 and (max_r3h>=0.2 or abs(t_gl-tp_v)<=1.2 or front_6h>=0.3)) else "GRUEN")
+    glatt = "ROT" if (dwd_gl or glatt_eigen=="ROT") else ("GELB" if (dwd_glatt_gelb or glatt_eigen=="GELB") else "GRUEN")
+    gl_txt = "Akute Glatteis-/Eisregengefahr" if glatt=="ROT" else (("Schneeglätte möglich (DWD)" if dwd_schnee else ("Glätte möglich (DWD-Warnung)" if dwd_glaette else "Reif- & Überfrierungsglätte möglich")) if glatt=="GELB" else "Kein Glatteisrisiko")
     uv_l = ("Extrem (11+)","ORANGE") if uv_v>=11 else (("Sehr hoch (8-10)","ORANGE") if uv_v>=8 else (("Hoch (6-7)","GELB") if uv_v>=6 else (("Mäßig (3-5)","GELB") if uv_v>=3 else ("Niedrig (0-2)","GRUEN"))))
     wb_p = (2 if trock_d>=10 else (1 if trock_d>=5 else 0)) + (2 if max_saett<=25 else (1 if max_saett<=40 else 0)) + (1 if t_hz>=27 else 0) + (1 if max_boeen>=35 else 0)
     # v2.9.0: gelernter Ausgleich gegen den DWD-Waldbrandindex; amtliche Stufe ist Untergrenze
@@ -672,6 +680,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     if ampel != "GRUEN" and "Alles im grünen Bereich" in begr:
         if frost_sp in ("GELB", "ROT"):
             begr = f"Spätfrost-Hinweis: Tiefstwert bis {tmin_v}°C erwartet. Bitte empfindliche Pflanzen schützen."
+        elif glatt == "GELB" and dwd_glaette:
+            begr = f"Amtliche DWD-Warnung vor Glätte: Tiefstwert bis {tmin_v}°C erwartet (jetzt {t_akt}°C). Bitte Vorsicht auf Straßen und Gehwegen."
         elif glatt == "GELB":
             begr = f"Glättegefahr: Tiefstwert bis {tmin_v}°C erwartet (jetzt {t_akt}°C), feuchte Witterung. Bitte Vorsicht auf Straßen und Gehwegen."
         elif hitze == "GELB":
@@ -772,7 +782,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry),
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.5", "testmodus": testmodus,
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "2.9.6", "testmodus": testmodus,
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": True if len(mod_detail) > 0 else False, "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
         "radar_vorschau": radar_vorschau,
@@ -798,7 +808,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     except Exception as err:
         _LOGGER.error("Wächter-Archiv: %s", err)
     try:  # v2.9.0: Pegel + Glätte/Waldbrand (eigen vs. DWD) fürs Sparten-Lernen archivieren
-        sparten.archiviere(pegel_region, {"glatteis": (sparten.STUFEN.index(glatt), 3 if dwd_gl else (1 if dwd_schnee else 0)),
+        sparten.archiviere(pegel_region, {sparten.GLAETTE: (sparten.STUFEN.index(glatt_eigen), None if dwd_glaette is None else (3 if dwd_gl else (1 if dwd_glatt_gelb else 0))),
                                           "waldbrand": (wb_st, wb_dwd)})
     except Exception as err:
         _LOGGER.error("Sparten-Archiv: %s", err)
