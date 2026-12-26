@@ -2,7 +2,7 @@
 import json, os, unittest
 from datetime import datetime, timedelta
 from unittest import mock
-from test_review_fixes import Basis, CFG_ENTRY, DATEN, STORE, uk
+from test_review_fixes import Basis, CFG_ENTRY, DATEN, STORE, helpers, uk
 from test_v297 import V297, HEIM
 from unwetter_ki import sparten, waechter
 
@@ -65,6 +65,58 @@ class TestMoorboden(V297):
     def test_echte_naesse_und_regen_zaehlen_weiter(self):
         st, _ = self.l(boden=0.45); self.assertEqual(st["spitzenwerte_trichter"]["bodensaettigung_prozent"], 100)
         st, msg = self.l(minute=20, boden=0.45, regen=15.0); self.assertEqual(st["ampel"], "ROT"); self.assertIn("FLUT", msg.upper())
+
+
+class TestAlarmregeln(V297):
+    """Michael 26.12.: DWD-Sturmböen und DWD-Gewitter bei vollem Boden nur GELB, Wiederholungen bei Dauer-ROT leise."""
+    def w(self, ev, hl, **kw):
+        return self.l(alerts=[{"event_de": ev, "headline_de": hl}], **kw)
+
+    def leise(self, n):
+        return [p["disable_notification"] for p in self.posts[n:] if p and "text" in p]
+
+    def test_dwd_sturmboeen(self):
+        for ev, hl, soll in (("STURMBÖEN", "Amtliche WARNUNG vor STURMBÖEN", "GELB"), ("WINDBÖEN", "Amtliche WARNUNG vor WINDBÖEN", "GRUEN"),
+                             ("SCHWERE STURMBÖEN", "Amtliche WARNUNG vor SCHWEREN STURMBÖEN", "ROT"), ("", "Amtliche WARNUNG vor SCHWEREN STURMBÖEN", "ROT"),
+                             ("ORKANARTIGE BÖEN", "Amtliche UNWETTERWARNUNG vor ORKANARTIGEN BÖEN", "ROT")):
+            st, m = self.w(ev, hl)
+            self.assertEqual(st["ampel"], soll, hl); self.assertEqual(bool(m), soll == "ROT" and "STURM-" in m, hl)
+            if soll != "GRUEN": self.assertIn(hl, st["ki_begruendung"])
+            for f in os.listdir(STORE):
+                if "alarm" in f: os.remove(f"{STORE}/{f}")
+
+    def test_dwd_gewitter_bei_vollem_boden(self):
+        for ev, hl, soll in (("GEWITTER", "Amtliche WARNUNG vor GEWITTER", "GELB"), ("STARKES GEWITTER", "Amtliche WARNUNG vor STARKEM GEWITTER", "GELB"),
+                             ("SCHWERES GEWITTER mit HAGEL", "Amtliche UNWETTERWARNUNG vor SCHWEREM GEWITTER", "ROT"),
+                             ("STARKES GEWITTER mit STARKREGEN", "Amtliche WARNUNG vor STARKEM GEWITTER", "ROT")):
+            self.assertEqual(self.w(ev, hl, boden=0.44)[0]["ampel"], soll, ev)
+
+    def test_eigene_grenzwerte_bleiben_rot(self):
+        self.assertEqual(self.w("STURMBÖEN", "Amtliche WARNUNG vor STURMBÖEN", boeen=90.0)[0]["ampel"], "ROT")
+        self.assertEqual(self.w("GEWITTER", "Amtliche WARNUNG vor GEWITTER", boden=0.44, regen=13.0)[0]["ampel"], "ROT")
+
+    def test_wiederholung_leise_neues_laut(self):
+        self.l(boeen=100.0); self.assertEqual(set(self.leise(0)), {False})
+        n = len(self.posts); _, m = self.l(61, boeen=100.0); self.assertEqual(set(self.leise(n)), {True}); self.assertIn("DAUERT AN", m)
+        n = len(self.posts); _, m = self.l(71, boeen=100.0, regen=20.0, boden=0.44)   # neue Flutgefahr
+        self.assertEqual(set(self.leise(n)), {False}); self.assertIn("STURZFLUT", m)
+        n = len(self.posts); self.l(100, boeen=100.0, regen=30.0, boden=0.44); self.assertEqual(set(self.leise(n)), {False})   # deutlich mehr Regen
+
+    def test_nachgeholter_alarm_ist_laut(self):
+        self.l(boeen=100.0, tg=False); n = len(self.posts); self.l(10, boeen=100.0); self.assertEqual(set(self.leise(n)), {False})
+
+    def test_iphone_wecker_leise(self):
+        rufe = []
+        async def ruf(dom, svc, payload, blocking): rufe.append(payload)
+        import asyncio, threading
+        loop = asyncio.new_event_loop(); threading.Thread(target=loop.run_forever, daemon=True).start()
+        class H: services = type("S", (), {"async_call": staticmethod(ruf)})
+        H.loop = loop
+        with mock.patch.object(helpers, "_HASS", H):
+            for leise in (False, True): helpers.sende_ha_wecker({"ha_notify_service": "notify.x"}, "t", "x", leise=leise)
+        loop.call_soon_threadsafe(loop.stop)
+        self.assertEqual(rufe[0]["data"]["push"]["sound"]["critical"], 1)
+        self.assertEqual(rufe[1]["data"]["push"], {"sound": "none", "interruption-level": "passive"})
 
 
 if __name__ == "__main__":

@@ -89,7 +89,7 @@ def setze_hass(hass):
     global _HASS
     _HASS = hass
 
-def sende_ha_wecker(cfg, titel, text):
+def sende_ha_wecker(cfg, titel, text, leise=False):
     srv = (cfg.get(CONF_HA_NOTIFY) or "").strip()
     if not srv:
         return
@@ -99,6 +99,8 @@ def sende_ha_wecker(cfg, titel, text):
     if cfg.get("_testmodus"): titel = "🧪 TEST: " + titel
     dom, svc = srv.split(".", 1) if "." in srv else ("notify", srv)
     payload = {"title": titel, "message": text, "data": {"ttl": 0, "priority": "high", "channel": "alarm_stream", "push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}}}}
+    if leise:
+        payload["data"] = {"channel": "unwetter_leise", "importance": "low", "push": {"sound": "none", "interruption-level": "passive"}}
     try:
         asyncio.run_coroutine_threadsafe(_HASS.services.async_call(dom, svc, payload, blocking=True), _HASS.loop).result(timeout=15)
     except Exception as err:
@@ -135,19 +137,21 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True):
         neue_flut = bool(st.get("active")) and typ == "FLUT" and st.get("typ") != "FLUT"
         mehr_regen = bool(st.get("active")) and r3h >= st.get("r3h", 0) + 5.0 and seit > REGEN_ESKALATION_SEK
         if not st.get("active") or seit > 3600 or neue_flut or mehr_regen or st.get("offen"):
+            # v3.0.0 (Michael 26.12.): dauert dieselbe Gefahr nur an, kommt die stündliche Wiederholung ohne Ton
+            leise = bool(st.get("active")) and not (neue_flut or mehr_regen or st.get("offen")) and typ == st.get("typ")
             titel_map = {"FLUT": "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM", "HAGEL": "🧊🚨 <b>HAGEL- & GEWITTER-ALARM", "STURM": "💨🚨 <b>STURM- & ORKAN-ALARM", "TEST": "🧪🚨 <b>TEST-ALARM / PROBEBETRIEB"}
             hdr = titel_map.get(typ, "🚨 <b>UNWETTER-ALARM")
             ts_tag = datetime.now().strftime("%Y-%m-%d %H:%M")
             pfx = "ki_test" if ("TEST-ALARM" in begr or cfg.get("_testmodus")) else "ki"
             kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
             mentions = (cfg.get(CONF_TG_MENTIONS) or "").strip()
-            ok = sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n{mod_txt}{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb)
-            if not st.get("offen") or seit > 3600: sende_ha_wecker(cfg, f"🚨 UNWETTER-ALARM ({cfg.get(CONF_ORT, 'Sünzhausen')})", begr)
-            if typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!")
-            elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!")
-            elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!")
+            ok = sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – DAUERT AN' if leise else ''}</b>\n{begr}\n{mod_txt}{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb, leise=leise)
+            if not st.get("offen") or seit > 3600: sende_ha_wecker(cfg, f"🚨 UNWETTER-ALARM ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – dauert an' if leise else ''}", begr, leise=leise)
+            if typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!", leise=leise)
+            elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!", leise=leise)
+            elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!", leise=leise)
             time.sleep(10)
-            sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!")
+            sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!", leise=leise)
             if typ != "TEST":
                 st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ, "offen": ok is False})
                 _atomic_json_write(st_f, st)

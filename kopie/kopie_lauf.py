@@ -116,7 +116,7 @@ def absichern(stoerung=None, heim=None, leise=False):
         if method.upper() == "POST" and url.endswith("/sendMessage"):
             text = re.sub(r"<[^>]+>", "", (kw.get("json") or {}).get("text", "")).replace("\n", " ")
             if not leise:
-                zeile(NACHRICHTEN, ["zeit", "nachricht (nicht gesendet)"], [f"{datetime.now():%Y-%m-%d %H:%M}", text[:400]])
+                zeile(NACHRICHTEN, ["zeit", "nachricht (nicht gesendet)"], [f"{datetime.now():%Y-%m-%d %H:%M}", ("[leise] " if (kw.get("json") or {}).get("disable_notification") else "") + text[:400]])
             return Antwort()
         if method.upper() != "GET" or host not in ERLAUBT:
             raise requests.ConnectionError(f"In der Kopie gesperrt: {method} {host}")

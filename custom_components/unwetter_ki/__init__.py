@@ -25,6 +25,7 @@ BODEN_CACHE = "/config/.storage/unwetter_ki_boden_cache.json"
 BODEN_CACHE_MAX_H = 72  # Bodenfeuchte ändert sich langsam: im Ersatzbetrieb letzten Wert weiter nutzen
 # Mineralböden fassen höchstens ~0,52 m³/m³ Wasser, Moorboden bis ~0,86. Er meldete dauerhaft 100 % und KI-Risiko 99 % (Eichenried, 26.12.2026)
 MOOR_M3 = 0.55
+STURM_ROT = ("SCHWERE STURM", "SCHWEREN STURM", "ORKAN")  # DWD-Texte, die allein schon ROT auslösen (ab 90 km/h)
 
 def _boden_pct(sm):
     return min(100, max(0, round((float(sm) - BODEN_TROCKEN_M3) / (BODEN_NASS_M3 - BODEN_TROCKEN_M3) * 100)))
@@ -673,10 +674,11 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     eff_3h = 18.0 if (auto_ki and extrem_boden and settings["regen_alarm"] > 18.0) else settings["regen_alarm"]
     # v2.9.7: "UNWETTER" allein zählte auch Unwetterwarnungen vor Schnee/Orkan als Sturzflut (Michael 17.12.: Schnee nur GELB)
     _wt = lambda x: (x.get("event", "") + " " + x.get("headline", "")).upper()
-    regen_warnung = lambda x: any(w in _wt(x) for w in ["STARKREGEN", "DAUERREGEN", "GEWITTER"]) or ("TAUWETTER" in _wt(x) and "UNWETTERWARNUNG" in _wt(x))
+    # v3.0.0 (Michael 26.12.): Gewitter ohne Starkregen und einfache STURMBÖEN (ab 65 km/h) sind nur noch GELB (über len(dwd) > 0)
+    regen_warnung = lambda x: any(w in _wt(x) for w in ["STARKREGEN", "DAUERREGEN"]) or ("TAUWETTER" in _wt(x) and "UNWETTERWARNUNG" in _wt(x))
     dwd_stark = any(regen_warnung(x) for x in dwd)
     dwd_text = lambda *ws: next((x["headline"] for x in dwd if any(w in _wt(x) for w in ws)), "")
-    dwd_sturm = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["STURMBÖEN", "SCHWERE STURM", "ORKAN"]) for x in dwd)
+    dwd_sturm = any(any(w in _wt(x) for w in STURM_ROT) for x in dwd)
     dwd_hagel = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["HAGEL","SCHWERES GEWITTER"]) for x in dwd)
     # Dauerregen-Regel (Rückwärtstest Dez 2023 verpasst): nur Nahbereich, nur bei vollem Boden
     max_r24 = max((orte_erg[k].get("regen_24h_mm", 0) for k in orte_erg if not k.startswith("Fern")), default=0)
@@ -697,13 +699,13 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("KI-VORALARM / AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
     guard_info = f" (KI-Guardrail aktiv: Schwelle auf {eff_1h}mm/h & {eff_3h}mm/3h gesenkt)" if (auto_ki and extrem_boden and (eff_1h < settings["regen_1h_alarm"] or eff_3h < settings["regen_alarm"])) else ""
     if hang_flut and verkrustet: begr = f"Sturzflut-Alarm: Ausgetrockneter Boden ({max_saett}%, {trock_d}d trocken) kann Starkregen ({max_1h}mm/h, {max_r3h}mm/3h) nicht aufnehmen!{guard_info}"
-    elif hang_flut and max_1h < eff_1h and max_r3h < eff_3h and not dauer_rot: begr = f"DWD: {dwd_text('STARKREGEN', 'DAUERREGEN', 'GEWITTER', 'TAUWETTER')}. Der Boden nimmt kaum noch Wasser auf ({max_saett}%{', gefroren' if frost_boden else ''}), Gefahr von Hangabfluss und vollen Gräben."
+    elif hang_flut and max_1h < eff_1h and max_r3h < eff_3h and not dauer_rot: begr = f"DWD: {dwd_text('STARKREGEN', 'DAUERREGEN', 'TAUWETTER')}. Der Boden nimmt kaum noch Wasser auf ({max_saett}%{', gefroren' if frost_boden else ''}), Gefahr von Hangabfluss und vollen Gräben."
     elif hang_flut and frost_boden: begr = f"Sturzflut-Alarm: Gefrorener Boden ({t_akt}°C) leitet Regen ({max_1h}mm/h, {max_r3h}mm/3h) direkt ins Tal!{guard_info}"
     elif hang_flut and dauer_rot and max_1h < eff_1h and max_r3h < eff_3h: begr = f"Dauerregen-Flutalarm: {max_r24}mm in 24h auf gesättigten Boden ({max_saett}%) – Gräben, Bäche und Keller beobachten!"
     elif hang_flut: begr = f"Hangabfluss- & Flutalarm: {'Gesättigter Boden' if voll else 'Boden'} ({max_saett}%) + Starkregen ({max_1h}mm/h, {max_r3h}mm/3h).{guard_info}"
     elif hagel_alarm and max_cape < 1500: begr = f"DWD: {dwd_text('HAGEL', 'SCHWERES GEWITTER')}. Fahrzeuge und empfindliche Kulturen schützen."
     elif hagel_alarm: begr = f"Hagel- & Schwergewitter-Alarm: Hohe Gewitterenergie (CAPE {int(max_cape)}) im Anmarsch."
-    elif sturm_alarm and max_boeen < settings["sturm_alarm"]: begr = f"DWD: {dwd_text('STURMBÖEN', 'SCHWERE STURM', 'ORKAN')}. Eigene Vorhersage: Böen bis {max_boeen} km/h."
+    elif sturm_alarm and max_boeen < settings["sturm_alarm"]: begr = f"DWD: {dwd_text(*STURM_ROT)}. Eigene Vorhersage: Böen bis {max_boeen} km/h."
     elif sturm_alarm: begr = f"Sturm-Alarm: Schwere Böen bis {max_boeen} km/h erwartet (Schwelle {settings['sturm_alarm']} km/h)."
     elif rot: begr = f"KI-Unwetter-Warnung: Hohes ML-Risiko ({max_risiko}%) bei {'gesättigtem ' if voll else ''}Boden ({max_saett}%) und einsetzendem Regen ({max_1h}mm/h, {max_r3h}mm/3h)."
     elif dauer_gelb and not ki_voralarm: begr = f"Dauerregen-Hinweis: {max_r24}mm in 24h bei vollem Boden ({max_saett}%). Pegel und Gräben im Blick behalten."
