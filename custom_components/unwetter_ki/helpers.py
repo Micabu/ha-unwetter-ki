@@ -106,6 +106,7 @@ def sende_ha_wecker(cfg, titel, text, leise=False):
     except Exception as err:
         _LOGGER.error(f"HA-App Wecker Fehler ({srv}): {err}")
 
+BARK_MAX = 10  # der öffentliche Bark-Server nimmt höchstens 10 Geräte je Anfrage
 BARK_URL, NTFY_URL = "https://api." + "day.app/push", "https://" + "ntfy.sh/"
 
 def sende_weckruf(cfg, titel, text, leise=False):
@@ -116,7 +117,7 @@ def sende_weckruf(cfg, titel, text, leise=False):
     if cfg.get("_testmodus"):
         keys, topic, titel = keys[:1], "", "TEST: " + titel
     ton = {"level": "passive"} if leise else {"level": "critical", "volume": "10", "call": "1", "sound": "alarm"}
-    auftraege = [("Bark", BARK_URL, {"title": titel, "body": text, "group": "Unwetter", "device_keys": keys[i:i + 50], **ton}) for i in range(0, len(keys), 50)]
+    auftraege = [("Bark", BARK_URL, {"title": titel, "body": text, "group": "Unwetter", "device_keys": keys[i:i + BARK_MAX], **ton}) for i in range(0, len(keys), BARK_MAX)]
     if topic:
         auftraege.append(("ntfy", NTFY_URL, {"topic": topic, "title": titel, "message": text, "priority": 2 if leise else 5}))
     for name, url, payload in auftraege:

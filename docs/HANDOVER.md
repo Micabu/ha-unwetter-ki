@@ -134,7 +134,7 @@
 * Jeder ROT-Alarm trägt den Satz, dass Fehlwarnungen möglich sind und amtliche Warnungen gelten (`helpers.HINWEIS`, Michael 26.12.).
 * Weckruf (Michael 26.12.): `helpers.sende_weckruf` klingelt auch bei stummem Handy, Bark fürs iPhone (30 s Dauerton) und ntfy für Android. Felder `bark_keys`, `ntfy_topic` in der Integration. Testmodus erreicht nur den ersten Bark-Schlüssel. ntfy-Kanäle auf dem öffentlichen Server kann jeder beschreiben, der den Namen kennt: für größere Gruppen eigener Server nötig.
 * `kopie/`: Startprogramm für den Parallelbetrieb auf dem Pi (`/config/waechter_kopie`), sendet nichts, liest den laufenden Wächter nur. Vergleich in `protokoll/vergleich.csv`, `--stand` und `--probe`. Ende: Paketdatei löschen, YAML neu laden.
-* Tests: `test_v300.py` (22), `test_kopie.py` (3), gesamt 120.
+* Tests: `test_v300.py` (23), `test_kopie.py` (3), gesamt 121.
 
 ## v2.9.7 (vorbereitet 26.12.2026, NICHT eingespielt) – Alarm-Sicherheit
 * Entwarnung: erst nach 3 ruhigen Läufen (20 min) und nur, wenn mindestens 5 Punkte vollständige Daten haben. Vorher löste ein Datenausfall während ROT eine ENTWARNUNG aus. Im Testmodus weiter sofort.

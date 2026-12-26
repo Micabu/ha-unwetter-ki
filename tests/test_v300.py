@@ -183,6 +183,9 @@ class TestWeckruf(V297):
     def test_ausfall_stoert_telegram_nicht(self):
         b, n, t = self.alarm(kaputt=True); self.assertEqual((len(b), len(n)), (2, 2)); self.assertGreaterEqual(len(t), 3)
 
+    def test_hoechstens_zehn_geraete_je_anfrage(self):
+        b, _, _ = self.alarm(cfg={**self.CFG, "bark_keys": ",".join(f"K{i}" for i in range(23))}); self.assertEqual([len(x["device_keys"]) for x in b], [10, 10, 3])
+
     def test_ohne_eintrag_kein_aufruf(self):
         self.assertEqual(self.alarm(cfg=CFG_ENTRY)[:2], ([], []))
 
