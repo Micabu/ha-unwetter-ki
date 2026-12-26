@@ -15,7 +15,7 @@ from .database import log_live_observation
 from .helpers import daten_pfad, migriere_daten, sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback, lern_archiv_fortschreiben, test_cfg
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = ["sensor", "number", "select", "button", "switch"]
+PLATFORMS = ["sensor", "number", "select", "button", "switch", "text"]
 
 # Bodenfeuchte-Skala (Rückwärtstest 15.12.2026): 0.15 m³/m³ = 0 % (trocken), 0.45 = 100 % (gesättigt).
 # Vorher sm/0.42 -> an 71 % aller Tage ">= 80 % voll", Guardrail praktisch dauerhaft aktiv. Jetzt 31 %.
@@ -61,6 +61,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = DataUpdateCoordinator(hass, _LOGGER, name=f"Unwetter-KI {entry.data[CONF_ORT]}", update_method=async_update_data, update_interval=timedelta(minutes=10))
     await coordinator.async_config_entry_first_refresh()
     hass.data[DOMAIN][entry.entry_id] = {"coordinator": coordinator, "settings": settings}
+    # v3.0.0: Teilnehmer des lauten Alarms für das Dashboard, alle 30 s neu gelesen
+    async def _teilnehmer_lesen():
+        try: return await hass.async_add_executor_job(anmeldung.uebersicht)
+        except Exception as err: raise UpdateFailed(f"Anmeldungen nicht lesbar: {err}") from err
+    teiln = DataUpdateCoordinator(hass, _LOGGER, name="Alarm-Teilnehmer", update_method=_teilnehmer_lesen, update_interval=timedelta(seconds=30))
+    await teiln.async_refresh()
+    hass.data[DOMAIN][entry.entry_id].update({"teilnehmer": teiln, "teilnehmer_wahl": {}})
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     async def _poll_tg(_now):
         await hass.async_add_executor_job(poll_telegram_feedback, entry.data)
@@ -869,7 +876,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "forecast_7d": forecast_7d, "ki_mos": mos_data, "chart_24h": chart_24h,
         "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": round((wb_st - 1) / 4 * 100)},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
-        "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry), "anmeldung": {"bot": anmeldung.bot_name(cfg_entry)},
+        "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry), "anmeldung": {"bot": anmeldung.bot_name(cfg_entry) if anmeldung.ist_offen() else ""},
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
         "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "3.0.0", "testmodus": testmodus,
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": "ok" in modell_status.values(), "sektoren": list(orte_erg.keys())},

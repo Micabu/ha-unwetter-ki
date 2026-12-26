@@ -112,13 +112,29 @@ BARK_URL, NTFY_URL = "https://api." + "day.app/push", "https://" + "ntfy.sh/"
 
 TON_LAUT = {"level": "critical", "volume": "10", "call": "1", "sound": "alarm"}
 
+PROBE_TEXTE = ("🔔 PROBEALARM Unwetter-Wächter", "Keine echte Warnung. So klingt der Alarm, wenn es ernst wird.")
+
+def _bark_ergebnis(r, keys):
+    """Antwort von Bark je Handy: 'ok', 'schluessel' (App gelöscht oder Schlüssel unbekannt) oder 'stoerung'."""
+    try:
+        je = {x["device_key"]: x for x in r.json()["data"]}
+    except Exception:
+        return dict.fromkeys(keys, "ok")
+    return {k: "ok" if (x := je.get(k, {})).get("code", 200) == 200 else "schluessel" if "device token" in x.get("message", "") else "stoerung" for k in keys}
+
 def _sende_auftraege(name, url, auftraege):
-    """Zwei Versuche je Nachricht. Nach drei Fehlschlägen hintereinander gilt der Dienst als ausgefallen, damit der Wächter nicht hängt."""
-    fehler = 0
+    """Zwei Versuche je Nachricht. Nach drei Fehlschlägen hintereinander gilt der Dienst als ausgefallen, damit der Wächter nicht hängt.
+    Gibt je Schlüssel/Kanal das Ergebnis zurück."""
+    fehler, erg = 0, {}
     for payload in auftraege:
+        ziele = payload.get("device_keys") or [payload["topic"]]
+        erg.update(dict.fromkeys(ziele, "stoerung"))
+        if fehler >= 3: continue
         for versuch in range(2):
             try:
-                requests.post(url, json=payload, timeout=10).raise_for_status()
+                r = requests.post(url, json=payload, timeout=10)
+                r.raise_for_status()
+                erg.update(_bark_ergebnis(r, ziele) if "device_keys" in payload else {payload["topic"]: "ok"})
                 fehler = 0
                 break
             except Exception as err:
@@ -126,7 +142,12 @@ def _sende_auftraege(name, url, auftraege):
                 if versuch == 0: time.sleep(3)
         else:
             fehler += 1
-            if fehler >= 3: return
+    return erg
+
+def weckrufe(keys, topics, titel, text, leise=False):
+    ton = {"level": "passive"} if leise else TON_LAUT
+    return {**_sende_auftraege("Bark", BARK_URL, [{"title": titel, "body": text, "group": "Unwetter", "device_keys": keys[i:i + BARK_MAX], **ton} for i in range(0, len(keys), BARK_MAX)]),
+            **_sende_auftraege("ntfy", NTFY_URL, [{"topic": t, "title": titel, "message": text, "priority": 2 if leise else 5} for t in topics])}
 
 def sende_weckruf(cfg, titel, text, leise=False):
     """v3.0.0: lauter Alarm für Handys ohne Home Assistant, auch bei Stummschaltung (Bark = iPhone 30 s Dauerton, ntfy = Android).
@@ -139,13 +160,12 @@ def sende_weckruf(cfg, titel, text, leise=False):
     else:
         keys = list(dict.fromkeys(keys + anmeldung.empfaenger("i")))
         if not leise: topics = list(dict.fromkeys(topics + anmeldung.empfaenger("a")))
-    ton = {"level": "passive"} if leise else TON_LAUT
-    _sende_auftraege("Bark", BARK_URL, [{"title": titel, "body": text, "group": "Unwetter", "device_keys": keys[i:i + BARK_MAX], **ton} for i in range(0, len(keys), BARK_MAX)])
-    _sende_auftraege("ntfy", NTFY_URL, [{"topic": t, "title": titel, "message": text, "priority": 2 if leise else 5} for t in topics])
+    erg = weckrufe(keys, topics, titel, text, leise)
+    if not leise and not cfg.get("_testmodus"): anmeldung.merke(erg, "alarm")
 
 def probealarm(art, code):
     """Lauter Probealarm an genau ein Handy: 'ok', 'schluessel' (Bark kennt den Schlüssel nicht) oder 'stoerung'."""
-    titel, text = "🔔 PROBEALARM Unwetter-Wächter", "Keine echte Warnung. So klingt der Alarm, wenn es ernst wird."
+    titel, text = PROBE_TEXTE
     try:
         if art == "i":
             r = requests.post(BARK_URL, json={"title": titel, "body": text, "group": "Unwetter", "device_key": code, **TON_LAUT}, timeout=10)
@@ -275,6 +295,12 @@ def _poll_telegram(cfg):
                 continue
             cb = upd.get("callback_query") or {}
             data, cb_id, msg = cb.get("data", ""), cb.get("id"), cb.get("message") or {}
+            if re.fullmatch(r"hoer_(ja|nein)_[0-9]{1,6}", data):
+                status_lbl = anmeldung.verarbeite_antwort((cb.get("from") or {}).get("id"), data)
+                requests.post(f"{TG_BASE}{tok}/answerCallbackQuery", json={"callback_query_id": cb_id, "text": status_lbl, "show_alert": "nein" in data}, timeout=5)
+                if msg.get("chat", {}).get("id") and msg.get("message_id"):
+                    requests.post(f"{TG_BASE}{tok}/editMessageText", json={"chat_id": msg["chat"]["id"], "message_id": msg["message_id"], "text": status_lbl}, timeout=5)
+                continue
             if not data.startswith(("ki_treffer_", "ki_fehlalarm_", "ki_test_")): continue
             is_test = data.startswith("ki_test_")
             is_hit = "treffer_" in data

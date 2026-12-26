@@ -1,4 +1,5 @@
 from homeassistant.components.switch import SwitchEntity
+from . import teilnehmer
 from .const import DOMAIN, CONF_ORT
 from .helpers import _atomic_json_write
 
@@ -23,6 +24,7 @@ SWITCHES = [
 async def async_setup_entry(hass, entry, async_add_entities):
     data = hass.data[DOMAIN][entry.entry_id]
     async_add_entities([UnwetterKiSwitch(data["coordinator"], data["settings"], entry, k, n, ic, default) for k, n, ic, default in SWITCHES])
+    async_add_entities(teilnehmer.schalter(hass, entry))
 
 class UnwetterKiSwitch(SwitchEntity):
     def __init__(self, coord, settings, entry, key, name, icon, default):

@@ -1,6 +1,7 @@
 import json
 from homeassistant.components.sensor import SensorEntity, SensorStateClass, SensorDeviceClass
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from . import teilnehmer
 from .const import DOMAIN, CONF_ORT
 
 SENSOREN = [
@@ -56,6 +57,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     data = hass.data[DOMAIN][entry.entry_id]
     async_add_entities([UnwetterKiSensor(coord, entry, k, n, u, ic, st, data) for k, n, u, ic, st in SENSOREN])
+    async_add_entities(teilnehmer.sensoren(hass, entry))
 
 class UnwetterKiSensor(CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, entry, key, name, unit, icon, is_stat, data=None):

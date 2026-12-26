@@ -50,7 +50,7 @@ class TestAnmeldung(V297):
     def test_iphone_anmelden_mit_probealarm(self):
         antwort, bark, ntfy, michael = self.bot(f"/start i_{KEY}")
         self.assertIn("Angemeldet (iPhone)", antwort[0]); self.assertEqual((bark[0]["device_key"], bark[0]["level"], bark[0]["call"], ntfy), (KEY, "critical", "1", []))
-        self.assertIn("PROBEALARM", bark[0]["title"]); self.assertEqual(len(michael), 1); self.assertNotIn(KEY, michael[0] + antwort[0])
+        self.assertIn("PROBEALARM", bark[0]["title"]); self.assertEqual(michael, []); self.assertNotIn(KEY, antwort[0])
         self.assertIn("message", self.params["allowed_updates"]); self.assertIn("callback_query", self.params["allowed_updates"])
         self.assertEqual(json.load(open(f"{STORE}/unwetter_ki_tg_offset.json"))["offset"], 11)
         self.assertEqual(self.alarm()[0][0]["device_keys"], [KEY])
@@ -72,7 +72,7 @@ class TestAnmeldung(V297):
 
     def test_doppelt_und_probepause(self):
         antwort, bark, _, michael = self.bot(f"/start i_{KEY}", f"/start i_{KEY}", "test")
-        self.assertEqual((len(antwort), len(bark), len(michael)), (3, 1, 1)); self.assertIn("schon angemeldet", antwort[1]); self.assertIn("eine Minute", antwort[2])
+        self.assertEqual((len(bark), len(michael)), (1, 0)); self.assertIn("schon angemeldet", antwort[2]); self.assertIn("eine Minute", antwort[3])
 
     def test_stopp_loescht_alles(self):
         self.bot(f"/start i_{KEY}", f"/start a_{KANAL}"); self.bot(f"/start i_{KEY2}", person=6)
@@ -102,21 +102,62 @@ class TestAnmeldung(V297):
         with mock.patch.object(anmeldung, "empfaenger", lambda art: [f"k{i}" for i in range(50)] if art == "a" else []):
             self.assertEqual(len(self.alarm(aus=("ntfy",))[1]), 6)
 
-    def test_betreiber_liste_und_entfernen(self):
-        self.bot(f"/start i_{KEY}", f"/start a_{KANAL}"); self.bot(f"/start i_{KEY2}", person=6, name="Berta")
-        liste = self.bot("Liste", person="7")[0]; self.assertIn("2 iPhone, 1 Android", liste[0]); self.assertIn("1. Anna &lt;b&gt; · iPhone", liste[0]); self.assertIn("3. Berta · iPhone", liste[0])
-        self.assertNotIn(KEY, "".join(liste))
-        antwort = self.bot("Entfernen 1", person="7")[0]; self.assertIn("ist entfernt", antwort[0]); self.assertEqual((anmeldung.empfaenger("i"), anmeldung.empfaenger("a")), ([KEY2], [KANAL]))
-        self.assertIn("2. Anna", antwort[0]); self.assertIn("gibt es nicht", self.bot("entfernen 1", person="7")[0][0]); self.assertIn("Nummer aus der", self.bot("Entfernen", person="7")[0][0])
-        with mock.patch.object(anmeldung, "MAX_JE_PERSON", 200): self.bot(*[f"/start a_uw{i:022d}" for i in range(40)])
-        self.assertTrue(all(len(t) < 4096 for t in self.bot("Liste", person="7")[0]))
+    def knopf(self, data, person=5):
+        rufe = []
+        upd = {"update_id": 99, "callback_query": {"id": "1", "data": data, "from": {"id": person}, "message": {"chat": {"id": person}, "message_id": 3}}}
+        with mock.patch("requests.post", side_effect=lambda url, json=None, **kw: rufe.append((url, json)) or Resp({"ok": True})), mock.patch("requests.get", return_value=Resp({"ok": True, "result": [upd]})):
+            helpers.poll_telegram_feedback(self.CFG)
+        return rufe
 
-    def test_liste_nur_fuer_betreiber(self):
-        self.bot(f"/start i_{KEY}")
-        for cfg in (self.CFG, {**self.CFG, "telegram_test_chat_id": ""}):
-            for text in ("Liste", "Entfernen 1"):
-                antwort = self.bot(text, person=6, cfg=cfg)[0]; self.assertIn("Hier melden Sie sich", antwort[0]); self.assertNotIn("Anna", antwort[0])
-        self.assertEqual(anmeldung.empfaenger("i"), [KEY])
+    def geraet(self, nr): return next(g for g in anmeldung.uebersicht()["liste"] if g["nr"] == nr)
+
+    def test_uebersicht_ohne_schluessel_und_kennung(self):
+        self.bot(f"/start i_{KEY}", person=998877); self.bot(f"/start a_{KANAL}", person=6, name="Berta")
+        u = anmeldung.uebersicht(); self.assertEqual((u["iphone"], u["android"], u["neu"], u["probleme"], u["offen"]), (1, 1, 2, 0, True))
+        self.assertEqual([(g["nr"], g["name"], g["handy"], g["tage"], g["probe"]["erg"]) for g in u["liste"]], [(2, "Berta", "Android-Handy", 0, "ok"), (1, "Anna <b>", "iPhone", 0, "ok")])
+        for geheim in (KEY, KANAL, "998877"): self.assertNotIn(geheim, json.dumps(u))
+
+    def test_neue_anmeldung_meldet_home_assistant(self):
+        with mock.patch.object(helpers, "sende_ha_wecker") as ha:
+            self.bot(f"/start i_{KEY}", f"/start i_{KEY}")
+        self.assertEqual(ha.call_count, 1); self.assertIn("Nummer 1", ha.call_args.args[2]); self.assertTrue(ha.call_args.kwargs["leise"])
+
+    def test_verwalten(self):
+        self.bot(f"/start i_{KEY}", f"/start a_{KANAL}")
+        with mock.patch.object(helpers, "sende_telegram") as tg:
+            self.assertIn("heißt jetzt Oma Resi", anmeldung.benenne_um(1, " Oma Resi ")); self.assertIn("Namen eintragen", anmeldung.benenne_um(1, " "))
+            self.assertIn("ist entfernt", anmeldung.entferne_nr(self.CFG, 1)); self.assertEqual(tg.call_args.args[0]["telegram_chat_id"], "5")
+            self.assertIn("nicht mehr angemeldet", anmeldung.entferne_nr(self.CFG, 1))
+        self.assertEqual((anmeldung.empfaenger("i"), anmeldung.empfaenger("a")), ([], [KANAL]))
+        self.assertNotIn("Oma", open(anmeldung.VERLAUF).read() + open(anmeldung.DATEI).read())   # nach dem Entfernen bleibt kein Name
+        self.bot(f"/start i_{KEY2}", person=6); self.assertEqual(self.geraet(3)["name"], "Anna <b>")   # Nummern werden nie neu vergeben
+
+    def test_von_hand_ohne_telegram(self):
+        def post(url, json=None, **kw):
+            r = Resp({"ok": True}); r.status_code = 400 if json.get("device_key") == KEY2 else 200; return r
+        with mock.patch("requests.post", side_effect=post):
+            self.assertIn("Eingetragen", anmeldung.von_hand("Oma", "https://api.day.app/" + KEY + "/Push")); self.assertIn("schon angemeldet", anmeldung.von_hand("Oma", KEY))
+            self.assertIn("vollständigen Schlüssel", anmeldung.von_hand("Oma", "kurz")); self.assertIn("Nicht eingetragen", anmeldung.von_hand("Opa", KEY2))
+        self.assertEqual(anmeldung.empfaenger("i"), [KEY]); self.assertEqual(self.geraet(1)["weg"], "von Hand")
+        with mock.patch.object(helpers, "sende_telegram") as tg: anmeldung.entferne_nr(self.CFG, 1); tg.assert_not_called()
+
+    def test_geklingelt_nachfrage(self):
+        antwort = self.bot(f"/start i_{KEY}")[0]; self.assertEqual(len(antwort), 2); self.assertIn("laut geklingelt", antwort[1])
+        self.assertEqual(len(self.bot("hallo")[0]), 1)
+        self.knopf("hoer_nein_1", person=6); self.assertIsNone(self.geraet(1)["gehoert"])   # fremdes Handy
+        rufe = self.knopf("hoer_nein_1"); self.assertEqual((self.geraet(1)["gehoert"], self.geraet(1)["problem"]), ("nein", "nicht gehört")); self.assertTrue(any("editMessageText" in u for u, _ in rufe))
+        self.knopf("hoer_ja_1"); self.assertEqual(self.geraet(1)["problem"], "")
+
+    def test_zustellung_je_handy(self):
+        self.bot(f"/start i_{KEY}"); self.bot(f"/start i_{KEY2}", person=6)
+        daten = {"data": [{"code": 200, "device_key": KEY}, {"code": 400, "device_key": KEY2, "message": "failed to get device token: x"}]}
+        with mock.patch("requests.post", return_value=Resp(daten)), mock.patch.object(helpers.time, "sleep"):
+            helpers.sende_weckruf(self.CFG, "t", "x"); self.assertEqual([self.geraet(n)["alarm"]["erg"] for n in (1, 2)], ["ok", "schluessel"]); self.assertEqual(anmeldung.uebersicht()["probleme"], 1)
+            self.assertIn("an 1 von 2", anmeldung.probe_alle())
+
+    def test_anmeldung_geschlossen(self):
+        anmeldung.setze_offen(False); self.assertIn("keine neuen Handys", self.bot(f"/start i_{KEY}")[0][0]); self.assertEqual(anmeldung.empfaenger("i"), [])
+        self.assertEqual(self.lauf()["anmeldung"], {"bot": ""}); anmeldung.setze_offen(True); self.bot(f"/start i_{KEY}"); self.assertEqual(anmeldung.empfaenger("i"), [KEY])
 
     def test_botname_im_status_ohne_schluessel(self):
         self.bot(f"/start i_{KEY}")

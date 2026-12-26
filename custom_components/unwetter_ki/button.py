@@ -3,7 +3,7 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.components import persistent_notification
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON
 from .helpers import sende_telegram, alarm_manager, test_cfg
-from . import trainer, ki_modell, sparten
+from . import trainer, ki_modell, sparten, teilnehmer
 
 BUTTONS = [
     ("jetzt_pruefen", "Jetzt KI-Abfrage starten", "mdi:refresh"),
@@ -19,6 +19,7 @@ BUTTONS = [
 async def async_setup_entry(hass, entry, async_add_entities):
     coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     async_add_entities([UnwetterKiButton(hass, coord, entry, k, n, ic) for k, n, ic in BUTTONS])
+    async_add_entities(teilnehmer.knoepfe(hass, entry))
 
 class UnwetterKiButton(ButtonEntity):
     def __init__(self, hass, coord, entry, key, name, icon):

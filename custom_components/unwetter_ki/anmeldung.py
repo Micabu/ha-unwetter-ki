@@ -2,14 +2,16 @@
 
 Die Seite anmelden/ öffnet t.me/<bot>?start=i_<Bark-Schlüssel> bzw. a_<ntfy-Kanal>. Der Bot trägt das Handy ein und schickt
 sofort einen Probealarm. Gespeichert werden nur Telegram-Kennung, Vorname, Handy-Art, Schlüssel und Datum, nur auf diesem Rechner.
-Der Betreiber (Test-Chat der Integration) kann dem Bot zusätzlich „Liste“ und „Entfernen <Nummer>“ schreiben."""
-import html, json, logging, os, re, threading, time
+Verwaltet wird alles in Home Assistant (Gerät „Alarm-Teilnehmer“, teilnehmer.py)."""
+import json, logging, os, re, threading, time
 from datetime import datetime
 import requests
-from .const import CONF_TG_CHAT, CONF_TG_TEST_CHAT, CONF_TG_TOKEN, DATEN_DIR
+from .const import CONF_TG_CHAT, CONF_TG_TOKEN, DATEN_DIR
 
 _LOGGER = logging.getLogger(__name__)
 DATEI = os.path.join(DATEN_DIR, "anmeldungen.json")
+VERLAUF = os.path.join(DATEN_DIR, "anmeldungen_verlauf.json")  # nur Nummer und Handy-Art, nie Namen: übersteht das Abmelden
+SPERRE = os.path.join(DATEN_DIR, "anmeldung_geschlossen")
 MUSTER = {"i": re.compile(r"[A-Za-z0-9]{22}"), "a": re.compile(r"uw[A-Za-z0-9]{22}")}
 NAME = {"i": "iPhone", "a": "Android-Handy"}
 MAX = {"i": 200, "a": 50}  # ntfy.sh nimmt höchstens 60 Nachrichten auf einmal an
@@ -28,12 +30,31 @@ def _lade():
         return json.load(f)
 
 
-def _speichere(d):
+def _speichere(d, datei=DATEI):
     os.makedirs(DATEN_DIR, exist_ok=True)
-    tmp = DATEI + ".tmp"
+    tmp = datei + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, DATEI)
+    os.replace(tmp, datei)
+
+
+def _jetzt():
+    return datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+def _verlauf():
+    try:
+        with open(VERLAUF, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def _notiere(nr, art, was):
+    try:
+        _speichere((_verlauf() + [{"zeit": _jetzt(), "nr": nr, "handy": NAME[art], "was": was}])[-200:], VERLAUF)
+    except Exception as err:
+        _LOGGER.error("Anmelde-Verlauf nicht gespeichert: %s", err)
 
 
 def _codes(d, art):
@@ -61,35 +82,68 @@ def bot_name(cfg):
     return _bot.get(tok, "")
 
 
-def _eintragen(person, art, code, vorname):
-    """Neues Handy speichern. Gibt (gespeichert, Text für einen Fehler) zurück."""
+def ist_offen():
+    return not os.path.exists(SPERRE)
+
+
+def setze_offen(offen):
+    os.makedirs(DATEN_DIR, exist_ok=True)
+    if offen and not ist_offen():
+        os.remove(SPERRE)
+    elif not offen:
+        open(SPERRE, "w").close()
+
+
+def _eintragen(person, art, code, name):
+    """Neues Handy speichern (person=None: von Hand). Gibt (Nummer oder None, Text für einen Fehler) zurück."""
     with _LOCK:
         d = _lade()
         geraete = d.get(person, [])
         if any(g["code"] == code for g in geraete):
-            return False, ""
+            return None, ""
         if len(geraete) >= MAX_JE_PERSON:
-            return False, f"Sie haben schon {MAX_JE_PERSON} Handys angemeldet. Schreiben Sie zuerst <b>Stopp</b> und melden Sie die Handys dann neu an."
+            return None, f"Sie haben schon {MAX_JE_PERSON} Handys angemeldet. Schreiben Sie zuerst <b>Stopp</b> und melden Sie die Handys dann neu an."
         if code not in _codes(d, art) and len(_codes(d, art)) >= MAX[art]:
             _LOGGER.warning("Anmeldung abgelehnt: %s Plätze für %s belegt", MAX[art], NAME[art])
-            return False, "Zurzeit sind alle Plätze belegt. Bitte melden Sie sich beim Betreiber."
-        nr = max((g.get("nr", 0) for gs in d.values() for g in gs), default=0) + 1
-        d[person] = geraete + [{"nr": nr, "name": vorname[:30], "art": art, "code": code, "seit": datetime.now().strftime("%Y-%m-%d %H:%M")}]
+            return None, "Zurzeit sind alle Plätze belegt. Bitte melden Sie sich beim Betreiber."
+        nr = max([g.get("nr", 0) for gs in d.values() for g in gs] + [e["nr"] for e in _verlauf()], default=0) + 1
+        d[person or f"hand:{nr}"] = geraete + [{"nr": nr, "name": name.strip()[:30], "art": art, "code": code, "seit": _jetzt()}]
         _speichere(d)
-    return True, ""
+        _notiere(nr, art, "angemeldet" if person else "von Hand eingetragen")
+    return nr, ""
 
 
-def _entfernen(person, code=None):
+def _entfernen(person, code=None, was="abgemeldet"):
     with _LOCK:
         d = _lade()
-        rest = [g for g in d.get(person, []) if code and g["code"] != code]
-        weg = len(d.get(person, [])) - len(rest)
+        weg = [g for g in d.get(person, []) if not code or g["code"] == code]
+        rest = [g for g in d.get(person, []) if g not in weg]
         if weg:
             d.pop(person)
             if rest:
                 d[person] = rest
             _speichere(d)
-    return weg
+            for g in weg:
+                _notiere(g.get("nr", 0), g["art"], was)
+    return len(weg)
+
+
+def merke(ergebnisse, feld):
+    """Ergebnis je Schlüssel ('ok', 'schluessel', 'stoerung') beim Handy vermerken, feld = 'probe' oder 'alarm'."""
+    if not ergebnisse:
+        return
+    try:
+        with _LOCK:
+            d = _lade()
+            treffer = [g for gs in d.values() for g in gs if g["code"] in ergebnisse]
+            for g in treffer:
+                g[feld] = {"zeit": _jetzt(), "erg": ergebnisse[g["code"]]}
+                if feld == "probe":
+                    g.pop("gehoert", None)
+            if treffer:
+                _speichere(d)
+    except Exception as err:
+        _LOGGER.error("Zustellung nicht vermerkt: %s", err)
 
 
 def _probe(person, geraete):
@@ -97,59 +151,122 @@ def _probe(person, geraete):
     from .helpers import probealarm
     if time.time() - _letzte_probe.get(person, 0) < PROBE_PAUSE_SEK:
         return "pause"
-    erg = [probealarm(g["art"], g["code"]) for g in geraete]
-    if "ok" in erg:
+    erg = {g["code"]: probealarm(g["art"], g["code"]) for g in geraete}
+    merke(erg, "probe")
+    if "ok" in erg.values():
         _letzte_probe[person] = time.time()
-    return next((e for e in erg if e != "ok"), "ok")
+    return next((e for e in erg.values() if e != "ok"), "ok")
 
 
-def _betreiber(cfg):
-    return str(cfg.get(CONF_TG_TEST_CHAT) or "").strip()
+def _finde(nr):
+    return next(((p, g) for p, gs in _lade().items() for g in gs if g.get("nr", 0) == nr), (None, None))
 
 
-def _liste(kopf=""):
-    """Alle angemeldeten Handys für den Betreiber, höchstens 60 je Nachricht (Längengrenze von Telegram)."""
-    alle = sorted((g for gs in _lade().values() for g in gs), key=lambda g: g.get("nr", 0))
-    zeilen = [f"{g.get('nr', 0)}. {html.escape(g.get('name') or 'ohne Namen')} · {'iPhone' if g['art'] == 'i' else 'Android'} · seit {datetime.strptime(g['seit'], '%Y-%m-%d %H:%M'):%d.%m.%Y %H:%M}" for g in alle]
-    kopf += f"📋 <b>{len(empfaenger('i'))} iPhone, {len(empfaenger('a'))} Android angemeldet</b>"
-    teile = ["\n".join(zeilen[i:i + 60]) for i in range(0, len(zeilen), 60)] or [""]
-    return [f"{kopf}\n{teile[0]}"] + teile[1:] + (["Handy entfernen: <b>Entfernen</b> und die Nummer schreiben, zum Beispiel <code>Entfernen 3</code>."] if zeilen else [])
+# --- Verwaltung in Home Assistant: jede Funktion gibt den Text für die Anzeige zurück ---
+
+PROBE_TEXT = {"ok": "Probealarm ist raus", "schluessel": "Bark kennt dieses Handy nicht mehr, bitte neu anmelden lassen", "stoerung": "Störung beim Alarmdienst, bitte später noch einmal"}
 
 
-def _entfernen_nr(cfg, nummer):
+def uebersicht():
+    """Alles für das Dashboard, ohne Schlüssel und Telegram-Kennung."""
+    heute, d = datetime.now(), _lade()
+    liste = []
+    for person, geraete in d.items():
+        for g in geraete:
+            seit = datetime.strptime(g["seit"], "%Y-%m-%d %H:%M")
+            erg = [(g.get(f) or {}).get("erg") for f in ("alarm", "probe") if g.get(f)]
+            liste.append({"nr": g.get("nr", 0), "name": g.get("name") or "ohne Namen", "handy": NAME[g["art"]], "seit": seit.strftime("%d.%m.%Y %H:%M"),
+                          "tage": (heute.date() - seit.date()).days, "neu": (heute - seit).days < 7, "weg": "von Hand" if person.startswith("hand:") else "Telegram",
+                          "probe": g.get("probe"), "gehoert": g.get("gehoert"), "alarm": g.get("alarm"),
+                          "problem": "schluessel" if "schluessel" in erg else "nicht gehört" if g.get("gehoert") == "nein" else "stoerung" if "stoerung" in erg else ""})
+    liste.sort(key=lambda g: -g["nr"])
+    namen = {g["nr"]: g["name"] for g in liste}
+    return {"liste": liste, "verlauf": [{**e, "name": namen.get(e["nr"], "")} for e in reversed(_verlauf()[-30:])], "offen": ist_offen(),
+            "iphone": len(_codes(d, "i")), "android": len(_codes(d, "a")), "neu": sum(g["neu"] for g in liste), "probleme": sum(bool(g["problem"]) for g in liste),
+            "max_iphone": MAX["i"], "max_android": MAX["a"]}
+
+
+def probe_nr(nr):
+    from .helpers import probealarm
+    _, g = _finde(nr)
+    if not g:
+        return "Dieses Handy ist nicht mehr angemeldet."
+    erg = probealarm(g["art"], g["code"])
+    merke({g["code"]: erg}, "probe")
+    return f"Nummer {nr} ({g.get('name') or 'ohne Namen'}): {PROBE_TEXT[erg]}."
+
+
+def probe_alle():
+    from .helpers import PROBE_TEXTE, weckrufe
+    erg = weckrufe(empfaenger("i"), empfaenger("a"), *PROBE_TEXTE)
+    merke(erg, "probe")
+    gut = sum(e == "ok" for e in erg.values())
+    return f"Probealarm an {gut} von {len(erg)} Handys verschickt." if erg else "Es ist noch kein Handy angemeldet."
+
+
+def entferne_nr(cfg, nr):
     from .helpers import sende_telegram
-    if not re.fullmatch(r"[0-9]{1,6}", nummer):
-        return "Bitte die Nummer aus der <b>Liste</b> dazuschreiben, zum Beispiel <code>Entfernen 3</code>."
-    treffer = next(((p, g) for p, gs in _lade().items() for g in gs if g.get("nr", 0) == int(nummer)), None)
-    if not treffer:
-        return f"Nummer {nummer} gibt es nicht. Schreiben Sie <b>Liste</b> für alle Handys."
-    person, g = treffer
-    _entfernen(person, g["code"])
-    if person != _betreiber(cfg):
+    person, g = _finde(nr)
+    if not g:
+        return "Dieses Handy ist nicht mehr angemeldet."
+    _entfernen(person, g["code"], "vom Betreiber entfernt")
+    if not person.startswith("hand:"):
         sende_telegram({CONF_TG_TOKEN: cfg.get(CONF_TG_TOKEN), CONF_TG_CHAT: person}, f"Ihr {NAME[g['art']]} wurde vom Betreiber vom lauten Alarm abgemeldet, die Daten sind gelöscht. Neu anmelden:\n{SEITE}", leise=True)
-    return _liste(f"✅ Nummer {nummer} ({html.escape(g.get('name') or 'ohne Namen')}) ist entfernt.\n\n")
+    return f"Nummer {nr} ({g.get('name') or 'ohne Namen'}) ist entfernt."
+
+
+def benenne_um(nr, name):
+    if not name.strip():
+        return "Bitte zuerst einen Namen eintragen."
+    with _LOCK:
+        d = _lade()
+        for g in (g for gs in d.values() for g in gs if g.get("nr", 0) == nr):
+            g["name"] = name.strip()[:30]
+            _speichere(d)
+            return f"Nummer {nr} heißt jetzt {g['name']}."
+    return "Dieses Handy ist nicht mehr angemeldet."
+
+
+def von_hand(name, schluessel):
+    """Handy ohne Telegram eintragen: Bark-Schlüssel (auch als ganze Adresse) oder ntfy-Kanal der Anmeldeseite, danach Probealarm."""
+    t = schluessel.strip()
+    m = re.search(r"api\.day\.app/([A-Za-z0-9]{22})(?![A-Za-z0-9])", t)
+    code = m.group(1) if m else t
+    art = next((a for a, muster in MUSTER.items() if muster.fullmatch(code)), None)
+    if not art or not name.strip():
+        return "Bitte einen Namen und einen vollständigen Schlüssel eintragen (Bark: 22 Zeichen, ntfy: Kanal von der Anmeldeseite)."
+    if code in empfaenger(art):
+        return "Dieses Handy ist schon angemeldet."
+    nr, fehler = _eintragen(None, art, code, name)
+    if fehler:
+        return re.sub("<[^>]+>", "", fehler)
+    text = probe_nr(nr)
+    if (_finde(nr)[1] or {}).get("probe", {}).get("erg") == "schluessel":
+        _entfernen(f"hand:{nr}", code, "abgelehnt: Bark kennt den Schlüssel nicht")
+        return "Nicht eingetragen: Bark kennt diesen Schlüssel nicht."
+    return "Eingetragen. " + text
 
 
 def _anmelden(cfg, person, art, code, vorname):
-    from .helpers import get_tg_invite, sende_telegram
+    from .helpers import get_tg_invite, sende_ha_wecker
+    if not ist_offen():
+        return "Zurzeit werden keine neuen Handys angenommen. Bitte versuchen Sie es später noch einmal."
     neu, fehler = _eintragen(person, art, code, vorname)
     if fehler:
         return fehler
     erg = _probe(person, [{"art": art, "code": code}])
     if erg == "schluessel":
-        _entfernen(person, code)
+        _entfernen(person, code, "abgelehnt: Bark kennt den Schlüssel nicht")
         return ("❌ <b>Das hat nicht geklappt.</b>\nBark kennt diesen Schlüssel nicht. Bitte in Bark den Schlüssel noch einmal kopieren "
                 f"und neu anmelden:\n{SEITE}")
     if neu:
-        ziel = _betreiber(cfg)
-        if ziel:
-            sende_telegram({**cfg, CONF_TG_CHAT: ziel}, f"👤 Neue Anmeldung: {html.escape(vorname[:30]) or 'ohne Namen'} ({NAME[art]}), jetzt {len(empfaenger('i'))} iPhone, {len(empfaenger('a'))} Android.", leise=True)
+        sende_ha_wecker({**cfg, "_testmodus": False}, "Neuer Alarm-Teilnehmer", f"{vorname[:30] or 'Ohne Namen'} ({NAME[art]}), Nummer {neu}. Jetzt {len(empfaenger('i'))} iPhone, {len(empfaenger('a'))} Android.", leise=True)
     probe = {"ok": "Ihr Handy sollte jetzt laut klingeln, auch wenn es stumm ist.",
              "pause": "Der letzte Probealarm ist weniger als eine Minute her. Schreiben Sie gleich <b>Test</b> für einen neuen.",
              "stoerung": "Der Probealarm ging wegen einer Störung nicht raus. Schreiben Sie später <b>Test</b>."}[erg]
     gruppe = get_tg_invite(cfg)
     return (f"✅ <b>{'Angemeldet' if neu else 'Sie sind schon angemeldet'} ({NAME[art]})</b>\n{probe}\n\n"
-            f"Kein Ton? Bitte die Schritte auf der Seite prüfen und hier schreiben: <b>Test</b>:\n{SEITE}\n\n"
+            f"Kein Ton? Bitte die Schritte auf der Seite prüfen und hier <b>Test</b> schreiben:\n{SEITE}\n\n"
             + (f"Alle Infos und die Entwarnung kommen in unserer Gruppe: {gruppe}\n\n" if gruppe else "")
             + "Abmelden: <b>Stopp</b>.\n<i>Fehlwarnungen sind möglich. Beachten Sie immer auch die amtlichen Warnungen (DWD, NINA).</i>")
 
@@ -162,10 +279,6 @@ def _antwort(cfg, person, text, vorname=""):
         if art in MUSTER and MUSTER[art].fullmatch(code):
             return _anmelden(cfg, person, art, code, vorname)
         return f"❌ Der Schlüssel ist unvollständig. Bitte melden Sie sich noch einmal hier an:\n{SEITE}"
-    if person == _betreiber(cfg) and wort == "liste":
-        return _liste()
-    if person == _betreiber(cfg) and wort == "entfernen":
-        return _entfernen_nr(cfg, rest.strip())
     if wort in ("stop", "stopp", "abmelden"):
         return "✅ Sie sind abgemeldet, Ihre Daten sind gelöscht." if _entfernen(person) else "Sie waren nicht angemeldet."
     if wort == "test":
@@ -184,10 +297,32 @@ def verarbeite_nachricht(cfg, msg):
     chat = msg.get("chat") or {}
     if chat.get("type") != "private" or not msg.get("text"):
         return
+    vorher = None
     try:
+        vorher = [x.get("probe") for x in _lade().get(str(chat["id"]), [])]
         text = _antwort(cfg, str(chat["id"]), msg["text"], str(chat.get("first_name") or ""))
     except Exception as err:
         _LOGGER.error("Anmeldung fehlgeschlagen: %s", type(err).__name__)
         text = "Das hat gerade nicht geklappt. Bitte versuchen Sie es später noch einmal."
-    for teil in [text] if isinstance(text, str) else text:
-        sende_telegram({CONF_TG_TOKEN: cfg.get(CONF_TG_TOKEN), CONF_TG_CHAT: chat["id"]}, teil)
+    ziel = {CONF_TG_TOKEN: cfg.get(CONF_TG_TOKEN), CONF_TG_CHAT: chat["id"]}
+    sende_telegram(ziel, text)
+    # Nach einem Probealarm nachfragen, die Antwort steht dann im Dashboard
+    try:
+        offen = [g for g in _lade().get(str(chat["id"]), []) if (g.get("probe") or {}).get("erg") == "ok" and "gehoert" not in g]
+        for g in offen if vorher != [x.get("probe") for x in _lade().get(str(chat["id"]), [])] else []:
+            sende_telegram(ziel, f"Hat Ihr {NAME[g['art']]} laut geklingelt?", {"inline_keyboard": [[{"text": "✅ Ja", "callback_data": f"hoer_ja_{g['nr']}"}, {"text": "❌ Nein", "callback_data": f"hoer_nein_{g['nr']}"}]]}, leise=True)
+    except Exception as err:
+        _LOGGER.error("Nachfrage zum Probealarm: %s", type(err).__name__)
+
+
+def verarbeite_antwort(person, data):
+    """Knopf „Ja/Nein“ unter „Hat Ihr Handy laut geklingelt?“. Nur für das eigene Handy."""
+    _, wort, nr = data.split("_")
+    with _LOCK:
+        d = _lade()
+        for g in d.get(str(person), []):
+            if g.get("nr") == int(nr):
+                g["gehoert"] = wort
+                _speichere(d)
+                return "✅ Danke, der Alarm funktioniert." if wort == "ja" else "❌ Bitte die Einstellungen auf der Anmeldeseite prüfen und Test schreiben."
+    return "Dieses Handy ist nicht mehr angemeldet."

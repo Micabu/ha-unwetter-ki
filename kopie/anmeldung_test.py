@@ -16,7 +16,6 @@ def main():
     live = next((e["data"] for e in k.lies(os.path.join(k.LIVE_STORE, "core.config_entries"))["data"]["entries"] if e.get("domain") == "unwetter_ki"), {})
     if cfg["telegram_token"] == live.get("telegram_token"):
         sys.exit("Abbruch: Das ist der Bot des laufenden Wächters. Bitte einen eigenen Test-Bot anlegen.")
-    cfg["telegram_test_chat_id"] = live.get("telegram_test_chat_id", "")  # Betreiber: darf Liste und Entfernen
     k.vorbereiten(DATEN)
     uk = k.lade_waechter(DATEN)
     bot = uk.anmeldung.bot_name(cfg)

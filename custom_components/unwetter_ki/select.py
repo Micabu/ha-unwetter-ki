@@ -1,6 +1,6 @@
 from homeassistant.components.select import SelectEntity
 from .const import DOMAIN, CONF_ORT
-from . import waechter
+from . import teilnehmer, waechter
 from .helpers import _atomic_json_write
 
 AUSWAHL = [
@@ -17,6 +17,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     data = hass.data[DOMAIN][entry.entry_id]
     tage = await hass.async_add_executor_job(waechter.bericht_tage)
     async_add_entities([UnwetterKiSelect(data["coordinator"], data["settings"], entry, k, n, opt, ic) for k, n, opt, ic in AUSWAHL] + [ArchivSelect(data, entry, tage)])
+    async_add_entities(teilnehmer.auswahl(hass, entry))
 
 class UnwetterKiSelect(SelectEntity):
     def __init__(self, coord, settings, entry, key, name, options, icon):

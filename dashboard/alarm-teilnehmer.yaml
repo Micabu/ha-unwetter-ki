@@ -1,0 +1,223 @@
+title: Alarm-Teilnehmer
+views:
+  - title: Alarm-Teilnehmer
+    path: teilnehmer
+    icon: mdi:account-group
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Lauter Alarm – wer ist dabei?
+            icon: mdi:bell-ring
+          - type: tile
+            entity: sensor.alarm_teilnehmer_gesamt
+            name: Angemeldete Handys
+            color: cyan
+            grid_options: {columns: 6}
+          - type: tile
+            entity: sensor.alarm_teilnehmer_iphones
+            name: iPhone
+            color: blue
+            grid_options: {columns: 6}
+          - type: tile
+            entity: sensor.alarm_teilnehmer_android_handys
+            name: Android
+            color: green
+            grid_options: {columns: 6}
+          - type: tile
+            entity: sensor.alarm_teilnehmer_neu_in_7_tagen
+            name: Neu in 7 Tagen
+            color: amber
+            grid_options: {columns: 6}
+          - type: tile
+            entity: sensor.alarm_teilnehmer_probleme
+            name: Brauchen Hilfe
+            color: red
+            grid_options: {columns: 6}
+          - type: tile
+            entity: switch.alarm_teilnehmer_neue_anmeldungen_annehmen
+            name: Neue annehmen
+            color: teal
+            grid_options: {columns: 6}
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Alle Handys
+            icon: mdi:format-list-bulleted
+          - type: markdown
+            grid_options: {columns: full}
+            content: |
+              {% set liste = state_attr('sensor.alarm_teilnehmer_gesamt', 'liste') or [] %}
+              {% macro zeit(x) %}{{ as_datetime(x.zeit).strftime('%d.%m. %H:%M') }}{% endmacro %}
+              {% macro erg(x) %}{% if not x %}–{% elif x.erg == 'ok' %}✅ {{ zeit(x) }}{% elif x.erg == 'schluessel' %}❌ App gelöscht? {{ zeit(x) }}{% else %}⚠️ Störung {{ zeit(x) }}{% endif %}{% endmacro %}
+              {% if liste %}
+              | Nr. | Name | Handy | Dabei seit | Probealarm | Gehört? | Letzter echter Alarm |
+              |:--|:--|:--|:--|:--|:--|:--|
+              {% for g in liste -%}
+              | {{ g.nr }} | {{ '🆕 ' if g.neu }}**{{ g.name | escape | replace('|', '/') }}** | {{ g.handy | replace('-Handy', '') }} | {{ g.seit[:10] }} ({{ 'heute' if g.tage == 0 else 'gestern' if g.tage == 1 else g.tage ~ ' Tage' }}) | {{ erg(g.probe) }} | {{ {'ja': '✅ ja', 'nein': '❌ nein'}.get(g.gehoert, 'offen') }} | {{ erg(g.alarm) }} |
+              {% endfor %}
+              {% else %}
+              Noch niemand angemeldet.
+              {% endif %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Ein Handy verwalten
+            icon: mdi:cellphone-cog
+          - type: entities
+            grid_options: {columns: full}
+            entities:
+              - entity: select.alarm_teilnehmer_ausgewahltes_handy
+                name: Handy
+          - type: markdown
+            grid_options: {columns: full}
+            content: |
+              {% set g = state_attr('select.alarm_teilnehmer_ausgewahltes_handy', 'handy') %}
+              {% if g %}
+              **{{ g.name | escape }}** · {{ g.handy }}, angemeldet über {{ g.weg | replace('von Hand', 'Eintrag von Hand') }} am {{ g.seit }} Uhr
+              {% if g.problem == 'schluessel' %}
+              ❌ Bark kennt dieses Handy nicht mehr. Wahrscheinlich wurde die App gelöscht. Bitte entfernen und neu anmelden lassen.
+              {% elif g.problem == 'nicht gehört' %}
+              ❌ Der Probealarm war nicht zu hören. Bitte die Einstellungen auf der Anmeldeseite prüfen.
+              {% elif g.problem %}
+              ⚠️ Die letzte Zustellung war gestört. Bitte einen Probealarm senden.
+              {% else %}
+              ✅ Kein Problem bekannt
+              {% endif %}
+              {% else %}
+              Bitte oben ein Handy auswählen.
+              {% endif %}
+          - type: tile
+            entity: button.alarm_teilnehmer_probealarm_senden
+            name: Probealarm
+            icon: mdi:bell-ring
+            color: orange
+            hide_state: true
+            grid_options: {columns: 6}
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target: {entity_id: button.alarm_teilnehmer_probealarm_senden}
+              confirmation: {text: Dieses Handy klingelt jetzt laut. Probealarm senden?}
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target: {entity_id: button.alarm_teilnehmer_probealarm_senden}
+              confirmation: {text: Dieses Handy klingelt jetzt laut. Probealarm senden?}
+          - type: tile
+            entity: button.alarm_teilnehmer_handy_entfernen
+            name: Entfernen
+            icon: mdi:account-remove
+            color: red
+            hide_state: true
+            grid_options: {columns: 6}
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target: {entity_id: button.alarm_teilnehmer_handy_entfernen}
+              confirmation: {text: Das ausgewählte Handy wird gelöscht und bekommt keinen Alarm mehr. Wirklich entfernen?}
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target: {entity_id: button.alarm_teilnehmer_handy_entfernen}
+              confirmation: {text: Das ausgewählte Handy wird gelöscht und bekommt keinen Alarm mehr. Wirklich entfernen?}
+          - type: tile
+            entity: sensor.alarm_teilnehmer_letzte_aktion
+            name: Ergebnis
+            color: cyan
+            vertical: false
+            grid_options: {columns: full}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Namen ändern oder von Hand eintragen
+            icon: mdi:account-edit
+          - type: entities
+            grid_options: {columns: full}
+            entities:
+              - entity: text.alarm_teilnehmer_name
+                name: Name
+              - entity: text.alarm_teilnehmer_bark_schlussel_oder_ntfy_kanal
+                name: Schlüssel
+          - type: tile
+            entity: button.alarm_teilnehmer_namen_speichern
+            name: Namen ändern
+            icon: mdi:rename
+            color: cyan
+            hide_state: true
+            grid_options: {columns: 6}
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target: {entity_id: button.alarm_teilnehmer_namen_speichern}
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target: {entity_id: button.alarm_teilnehmer_namen_speichern}
+          - type: tile
+            entity: button.alarm_teilnehmer_handy_eintragen
+            name: Neu eintragen
+            icon: mdi:account-plus
+            color: green
+            hide_state: true
+            grid_options: {columns: 6}
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target: {entity_id: button.alarm_teilnehmer_handy_eintragen}
+              confirmation: {text: Das neue Handy wird eingetragen und klingelt zur Probe. Fortfahren?}
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target: {entity_id: button.alarm_teilnehmer_handy_eintragen}
+              confirmation: {text: Das neue Handy wird eingetragen und klingelt zur Probe. Fortfahren?}
+          - type: markdown
+            grid_options: {columns: full}
+            content: |
+              **Namen ändern:** Handy auswählen, Namen eintippen, „Namen ändern“.
+              **Neu eintragen:** für Leute ohne Telegram. Name und Bark-Schlüssel eintippen, „Neu eintragen“.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Was ist passiert?
+            icon: mdi:history
+          - type: markdown
+            grid_options: {columns: full}
+            content: |
+              {% for e in (state_attr('sensor.alarm_teilnehmer_gesamt', 'verlauf') or [])[:12] -%}
+              - {{ as_datetime(e.zeit).strftime('%d.%m. %H:%M') }} · Nr. {{ e.nr }}{{ ' ' ~ (e.name | escape) if e.name }} ({{ e.handy | replace('-Handy', '') }}): {{ e.was }}
+              {% else -%}
+              Noch nichts.
+              {% endfor %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Entwicklung und Probe für alle
+            icon: mdi:chart-line
+          - type: history-graph
+            grid_options: {columns: full}
+            hours_to_show: 720
+            entities:
+              - entity: sensor.alarm_teilnehmer_gesamt
+                name: Handys
+          - type: tile
+            entity: button.alarm_teilnehmer_probealarm_an_alle
+            name: Probealarm an ALLE Handys
+            icon: mdi:bullhorn
+            color: red
+            hide_state: true
+            grid_options: {columns: full}
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target: {entity_id: button.alarm_teilnehmer_probealarm_an_alle}
+              confirmation: {text: ACHTUNG - alle angemeldeten Handys im Dorf klingeln jetzt laut. Wirklich senden?}
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target: {entity_id: button.alarm_teilnehmer_probealarm_an_alle}
+              confirmation: {text: ACHTUNG - alle angemeldeten Handys im Dorf klingeln jetzt laut. Wirklich senden?}
