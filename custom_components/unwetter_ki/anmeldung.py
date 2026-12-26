@@ -68,10 +68,10 @@ def _eintragen(cfg, person, art, code):
         if any(g["code"] == code for g in geraete):
             return False, ""
         if len(geraete) >= MAX_JE_PERSON:
-            return False, f"Du hast schon {MAX_JE_PERSON} Handys angemeldet. Schreibe zuerst <b>Stopp</b> und melde sie dann neu an."
+            return False, f"Sie haben schon {MAX_JE_PERSON} Handys angemeldet. Schreiben Sie zuerst <b>Stopp</b> und melden Sie die Handys dann neu an."
         if code not in _codes(d, art) and len(_codes(d, art)) >= MAX[art]:
             _LOGGER.warning("Anmeldung abgelehnt: %s Plätze für %s belegt", MAX[art], NAME[art])
-            return False, "Zurzeit sind alle Plätze belegt. Bitte melde dich beim Betreiber."
+            return False, "Zurzeit sind alle Plätze belegt. Bitte melden Sie sich beim Betreiber."
         d[person] = geraete + [{"art": art, "code": code, "seit": datetime.now().strftime("%Y-%m-%d %H:%M")}]
         _speichere(d)
     return True, ""
@@ -109,20 +109,20 @@ def _anmelden(cfg, person, art, code):
     erg = _probe(person, [{"art": art, "code": code}])
     if erg == "schluessel":
         _entfernen(person, code)
-        return ("❌ <b>Das hat nicht geklappt.</b>\nBark kennt diesen Schlüssel nicht. Öffne Bark, kopiere den Schlüssel noch einmal "
-                f"und melde dich neu an:\n{SEITE}")
+        return ("❌ <b>Das hat nicht geklappt.</b>\nBark kennt diesen Schlüssel nicht. Bitte in Bark den Schlüssel noch einmal kopieren "
+                f"und neu anmelden:\n{SEITE}")
     if neu:
         ziel = str(cfg.get(CONF_TG_TEST_CHAT) or "").strip()
         if ziel:
             sende_telegram({**cfg, CONF_TG_CHAT: ziel}, f"👤 Neue Anmeldung ({NAME[art]}): jetzt {len(empfaenger('i'))} iPhone, {len(empfaenger('a'))} Android.", leise=True)
-    probe = {"ok": "Dein Handy sollte jetzt laut klingeln, auch wenn es stumm ist.",
-             "pause": "Der letzte Probealarm ist weniger als eine Minute her. Schreibe gleich <b>Test</b> für einen neuen.",
-             "stoerung": "Der Probealarm ging wegen einer Störung nicht raus. Schreibe später <b>Test</b>."}[erg]
+    probe = {"ok": "Ihr Handy sollte jetzt laut klingeln, auch wenn es stumm ist.",
+             "pause": "Der letzte Probealarm ist weniger als eine Minute her. Schreiben Sie gleich <b>Test</b> für einen neuen.",
+             "stoerung": "Der Probealarm ging wegen einer Störung nicht raus. Schreiben Sie später <b>Test</b>."}[erg]
     gruppe = get_tg_invite(cfg)
-    return (f"✅ <b>{'Angemeldet' if neu else 'Du bist schon angemeldet'} ({NAME[art]})</b>\n{probe}\n\n"
-            f"Kein Ton? Prüfe die Schritte auf der Seite und schreibe hier <b>Test</b>:\n{SEITE}\n\n"
+    return (f"✅ <b>{'Angemeldet' if neu else 'Sie sind schon angemeldet'} ({NAME[art]})</b>\n{probe}\n\n"
+            f"Kein Ton? Bitte die Schritte auf der Seite prüfen und hier schreiben: <b>Test</b>:\n{SEITE}\n\n"
             + (f"Alle Infos und die Entwarnung kommen in unserer Gruppe: {gruppe}\n\n" if gruppe else "")
-            + "Abmelden: schreibe <b>Stopp</b>.\n<i>Fehlwarnungen sind möglich. Beachte immer auch die amtlichen Warnungen (DWD, NINA).</i>")
+            + "Abmelden: <b>Stopp</b>.\n<i>Fehlwarnungen sind möglich. Beachten Sie immer auch die amtlichen Warnungen (DWD, NINA).</i>")
 
 
 def _antwort(cfg, person, text):
@@ -132,17 +132,17 @@ def _antwort(cfg, person, text):
         art, _, code = rest.strip().partition("_")
         if art in MUSTER and MUSTER[art].fullmatch(code):
             return _anmelden(cfg, person, art, code)
-        return f"❌ Der Schlüssel ist unvollständig. Bitte melde dich noch einmal hier an:\n{SEITE}"
+        return f"❌ Der Schlüssel ist unvollständig. Bitte melden Sie sich noch einmal hier an:\n{SEITE}"
     if wort in ("stop", "stopp", "abmelden"):
-        return "✅ Du bist abgemeldet, deine Daten sind gelöscht." if _entfernen(person) else "Du warst nicht angemeldet."
+        return "✅ Sie sind abgemeldet, Ihre Daten sind gelöscht." if _entfernen(person) else "Sie waren nicht angemeldet."
     if wort == "test":
         geraete = _lade().get(person)
         if not geraete:
-            return f"Du bist noch nicht angemeldet:\n{SEITE}"
-        return {"ok": "🔔 Probealarm ist unterwegs.", "pause": "Bitte warte eine Minute bis zum nächsten Probealarm.",
-                "schluessel": f"❌ Bark kennt deinen Schlüssel nicht mehr. Schreibe <b>Stopp</b> und melde dich neu an:\n{SEITE}",
-                "stoerung": "Der Alarmdienst ist gerade gestört. Bitte versuche es später."}[_probe(person, geraete)]
-    return f"👋 Hier meldest du dich für den lauten Unwetter-Alarm an:\n{SEITE}\n\n<b>Test</b> = Probealarm, <b>Stopp</b> = abmelden."
+            return f"Sie sind noch nicht angemeldet:\n{SEITE}"
+        return {"ok": "🔔 Probealarm ist unterwegs.", "pause": "Bitte warten Sie eine Minute bis zum nächsten Probealarm.",
+                "schluessel": f"❌ Bark kennt Ihren Schlüssel nicht mehr. Schreiben Sie <b>Stopp</b> und melden Sie sich neu an:\n{SEITE}",
+                "stoerung": "Der Alarmdienst ist gerade gestört. Bitte versuchen Sie es später."}[_probe(person, geraete)]
+    return f"👋 Hier melden Sie sich für den lauten Unwetter-Alarm an:\n{SEITE}\n\n<b>Test</b> = Probealarm, <b>Stopp</b> = abmelden."
 
 
 def verarbeite_nachricht(cfg, msg):
@@ -155,5 +155,5 @@ def verarbeite_nachricht(cfg, msg):
         text = _antwort(cfg, str(chat["id"]), msg["text"])
     except Exception as err:
         _LOGGER.error("Anmeldung fehlgeschlagen: %s", type(err).__name__)
-        text = "Das hat gerade nicht geklappt. Bitte versuche es später noch einmal."
+        text = "Das hat gerade nicht geklappt. Bitte versuchen Sie es später noch einmal."
     sende_telegram({CONF_TG_TOKEN: cfg.get(CONF_TG_TOKEN), CONF_TG_CHAT: chat["id"]}, text)
