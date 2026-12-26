@@ -664,6 +664,15 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     elif test_lage.startswith("Sturm"):
         max_boeen = max(max_boeen, 100.0)
     lage_kuenstlich = test_lage != "Keine"
+    # v3.0.0 (Rückblick E3: 16 -> 10 unnötige ROT-Tage/Jahr, gleich viele Fluten erkannt): ROT nur durch Ort + Nahring (5 km),
+    # der Fernring (15 km) kann höchstens GELB. Fehlen alle nahen Punkte, zählen ersatzweise alle.
+    nah_erg = {k: v for k, v in orte_erg.items() if not k.startswith("Fern")} or orte_erg
+    nah_max = lambda feld: max((float(v.get(feld) or 0) for v in nah_erg.values()), default=0.0)
+    rot_1h, rot_r3h, rot_risiko = nah_max("regen_1h_mm"), nah_max("regen_3h_mm"), nah_max("regen_risiko_prozent")
+    rot_boeen = round(nah_max("boeen_kmh") * max(1.0, sp_korr.get("boeen_faktor", 1.0)), 1)
+    if max(radar_mm.values(), default=0.0) >= 5.0: rot_1h = max(rot_1h, nc60)
+    if test_lage.startswith("Starkregen"): rot_1h, rot_r3h = max_1h, max_r3h
+    elif test_lage.startswith("Sturm"): rot_boeen = max_boeen
     t_akt, trock_d, front_6h = float(agrar.get("temp", 10)), int(agrar.get("trocken_tage", 0)), float(agrar.get("front_regen_6h", 0))
     auto_ki = "Aktiv" in settings.get("auto_ki", "Aktiv")
     voll = max_saett >= settings["boden_schwelle"]
@@ -684,30 +693,32 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     max_r24 = max((orte_erg[k].get("regen_24h_mm", 0) for k in orte_erg if not k.startswith("Fern")), default=0)
     dauer_rot = voll and max_r24 >= settings.get("dauerregen_alarm", 45.0)
     dauer_gelb = voll and max_r24 >= settings.get("dauerregen_hinweis", 30.0)
-    hang_flut = (max_1h >= eff_1h) or (max_r3h >= eff_3h) or (dwd_stark and extrem_boden) or dauer_rot
-    sturm_alarm = max_boeen >= settings["sturm_alarm"] or dwd_sturm
-    hagel_alarm = (max_cape >= 1500 and (max_r3h >= 3.0 or max_1h >= 2.0)) or dwd_hagel
+    hang_flut = (rot_1h >= eff_1h) or (rot_r3h >= eff_3h) or (dwd_stark and extrem_boden) or dauer_rot
+    sturm_alarm = rot_boeen >= settings["sturm_alarm"] or dwd_sturm
+    hagel_alarm = (max_cape >= 1500 and (rot_r3h >= 3.0 or rot_1h >= 2.0)) or dwd_hagel
     # v2.9.5 (O4): alle akuten Gefahren für den passenden Handlungssatz auf der Webseite (alarm_typ nennt nur die wichtigste)
     gefahren_rot = [g for g, an in (("FLUT", hang_flut), ("HAGEL", hagel_alarm), ("STURM", sturm_alarm)) if an]
     alarm_typ = "FLUT" if hang_flut else ("HAGEL" if hagel_alarm else ("STURM" if sturm_alarm else "ALLGEMEIN"))
     nahe_grenze = (max_1h >= eff_1h * 0.8) or (max_r3h >= eff_3h * 0.8) or (max_saett >= settings["boden_schwelle"] - 5) or (max_boeen >= settings["sturm_alarm"] * 0.85)
     front_zieht_auf = (front_6h >= 6.0) or (west_r >= 8.0 and west_r > suenz_r + 2.5)
     ki_voralarm = nahe_grenze and front_zieht_auf
-    rot = hang_flut or sturm_alarm or hagel_alarm or (max_risiko >= 80 and (max_r3h >= 8.0 or max_1h >= 5.0))
-    gelb = (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or dauer_gelb or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 70) or len(dwd) > 0 or nc_gelb
+    rot = hang_flut or sturm_alarm or hagel_alarm or (rot_risiko >= 80 and (rot_r3h >= 8.0 or rot_1h >= 5.0))
+    fern_alarm = not rot and ((max_1h >= eff_1h) or (max_r3h >= eff_3h) or (max_boeen >= settings["sturm_alarm"]) or (max_cape >= 1500 and (max_r3h >= 3.0 or max_1h >= 2.0)))
+    gelb = fern_alarm or (max_r3h >= settings["regen_hinweis"]) or (max_1h >= 12.0) or dauer_gelb or (max_boeen >= settings["sturm_hinweis"]) or ki_voralarm or (max_risiko >= 70) or len(dwd) > 0 or nc_gelb
     ampel = "ROT" if rot else ("GELB" if gelb else "GRUEN")
     titel = "AKUTE UNWETTERGEFAHR" if ampel == "ROT" else ("KI-VORALARM / AUFMERKSAMKEIT" if ampel == "GELB" else "LAGE RUHIG")
     guard_info = f" (KI-Guardrail aktiv: Schwelle auf {eff_1h}mm/h & {eff_3h}mm/3h gesenkt)" if (auto_ki and extrem_boden and (eff_1h < settings["regen_1h_alarm"] or eff_3h < settings["regen_alarm"])) else ""
-    if hang_flut and verkrustet: begr = f"Sturzflut-Alarm: Ausgetrockneter Boden ({max_saett}%, {trock_d}d trocken) kann Starkregen ({max_1h}mm/h, {max_r3h}mm/3h) nicht aufnehmen!{guard_info}"
-    elif hang_flut and max_1h < eff_1h and max_r3h < eff_3h and not dauer_rot: begr = f"DWD: {dwd_text('STARKREGEN', 'DAUERREGEN', 'TAUWETTER')}. Der Boden nimmt kaum noch Wasser auf ({max_saett}%{', gefroren' if frost_boden else ''}), Gefahr von Hangabfluss und vollen Gräben."
-    elif hang_flut and frost_boden: begr = f"Sturzflut-Alarm: Gefrorener Boden ({t_akt}°C) leitet Regen ({max_1h}mm/h, {max_r3h}mm/3h) direkt ins Tal!{guard_info}"
-    elif hang_flut and dauer_rot and max_1h < eff_1h and max_r3h < eff_3h: begr = f"Dauerregen-Flutalarm: {max_r24}mm in 24h auf gesättigten Boden ({max_saett}%) – Gräben, Bäche und Keller beobachten!"
-    elif hang_flut: begr = f"Hangabfluss- & Flutalarm: {'Gesättigter Boden' if voll else 'Boden'} ({max_saett}%) + Starkregen ({max_1h}mm/h, {max_r3h}mm/3h).{guard_info}"
+    if hang_flut and verkrustet: begr = f"Sturzflut-Alarm: Ausgetrockneter Boden ({max_saett}%, {trock_d}d trocken) kann Starkregen ({rot_1h}mm/h, {rot_r3h}mm/3h) nicht aufnehmen!{guard_info}"
+    elif hang_flut and rot_1h < eff_1h and rot_r3h < eff_3h and not dauer_rot: begr = f"DWD: {dwd_text('STARKREGEN', 'DAUERREGEN', 'TAUWETTER')}. Der Boden nimmt kaum noch Wasser auf ({max_saett}%{', gefroren' if frost_boden else ''}), Gefahr von Hangabfluss und vollen Gräben."
+    elif hang_flut and frost_boden: begr = f"Sturzflut-Alarm: Gefrorener Boden ({t_akt}°C) leitet Regen ({rot_1h}mm/h, {rot_r3h}mm/3h) direkt ins Tal!{guard_info}"
+    elif hang_flut and dauer_rot and rot_1h < eff_1h and rot_r3h < eff_3h: begr = f"Dauerregen-Flutalarm: {max_r24}mm in 24h auf gesättigten Boden ({max_saett}%) – Gräben, Bäche und Keller beobachten!"
+    elif hang_flut: begr = f"Hangabfluss- & Flutalarm: {'Gesättigter Boden' if voll else 'Boden'} ({max_saett}%) + Starkregen ({rot_1h}mm/h, {rot_r3h}mm/3h).{guard_info}"
     elif hagel_alarm and max_cape < 1500: begr = f"DWD: {dwd_text('HAGEL', 'SCHWERES GEWITTER')}. Fahrzeuge und empfindliche Kulturen schützen."
     elif hagel_alarm: begr = f"Hagel- & Schwergewitter-Alarm: Hohe Gewitterenergie (CAPE {int(max_cape)}) im Anmarsch."
-    elif sturm_alarm and max_boeen < settings["sturm_alarm"]: begr = f"DWD: {dwd_text(*STURM_ROT)}. Eigene Vorhersage: Böen bis {max_boeen} km/h."
-    elif sturm_alarm: begr = f"Sturm-Alarm: Schwere Böen bis {max_boeen} km/h erwartet (Schwelle {settings['sturm_alarm']} km/h)."
-    elif rot: begr = f"KI-Unwetter-Warnung: Hohes ML-Risiko ({max_risiko}%) bei {'gesättigtem ' if voll else ''}Boden ({max_saett}%) und einsetzendem Regen ({max_1h}mm/h, {max_r3h}mm/3h)."
+    elif sturm_alarm and rot_boeen < settings["sturm_alarm"]: begr = f"DWD: {dwd_text(*STURM_ROT)}. Eigene Vorhersage: Böen bis {rot_boeen} km/h."
+    elif sturm_alarm: begr = f"Sturm-Alarm: Schwere Böen bis {rot_boeen} km/h erwartet (Schwelle {settings['sturm_alarm']} km/h)."
+    elif rot: begr = f"KI-Unwetter-Warnung: Hohes ML-Risiko ({rot_risiko}%) bei {'gesättigtem ' if voll else ''}Boden ({max_saett}%) und einsetzendem Regen ({rot_1h}mm/h, {rot_r3h}mm/3h)."
+    elif fern_alarm: begr = f"Unwetter im weiteren Umkreis (15 km): bis {max_1h}mm/h, {max_r3h}mm/3h, Böen {max_boeen}km/h. In {cfg_entry[CONF_ORT]} und im Umkreis von 5 km liegen die Werte unter den Alarmgrenzen."
     elif dauer_gelb and not ki_voralarm: begr = f"Dauerregen-Hinweis: {max_r24}mm in 24h bei vollem Boden ({max_saett}%). Pegel und Gräben im Blick behalten."
     elif ki_voralarm: begr = f"KI-Voralarm: Werte liegen knapp unter Grenzwert (Boden {max_saett}%, 1h {max_1h}mm, Böen {max_boeen}km/h) und es zieht eine weitere Front nach (+{front_6h}mm/6h, West {west_r}mm)."
     elif nc_gelb and not rot: begr = f"Radar-Vorschau: In der nächsten Stunde bis {nc60} mm Regen erwartet, eine Regenzelle zieht heran. Gräben und Keller im Blick behalten."
@@ -724,7 +735,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     dwd_schnee = any("SCHNEE" in (x.get("event","")+x.get("headline","")).upper() for x in dwd)
     dwd_glatt_gelb = dwd_schnee or bool(dwd_glaette)
     # Eigene Einschätzung ohne DWD: nur sie geht in den Lern-Abgleich, sonst vergleicht sich der DWD mit sich selbst
-    glatt_eigen = "ROT" if (-1.5<=t_gl<=0.5 and (max_1h>=1.5 or max_r3h>=3.0)) else ("GELB" if (tmin_v<=0.5 and (max_r3h>=0.2 or abs(t_gl-tp_v)<=1.2 or front_6h>=0.3)) else "GRUEN")
+    glatt_eigen = "ROT" if (-1.5<=t_gl<=0.5 and (rot_1h>=1.5 or rot_r3h>=3.0)) else ("GELB" if (tmin_v<=0.5 and (max_r3h>=0.2 or abs(t_gl-tp_v)<=1.2 or front_6h>=0.3)) else "GRUEN")
     glatt = "ROT" if (dwd_gl or glatt_eigen=="ROT") else ("GELB" if (dwd_glatt_gelb or glatt_eigen=="GELB") else "GRUEN")
     gl_txt = "Akute Glatteis-/Eisregengefahr" if glatt=="ROT" else (("Schneeglätte möglich (DWD)" if dwd_schnee else ("Glätte möglich (DWD-Warnung)" if dwd_glaette else "Reif- & Überfrierungsglätte möglich")) if glatt=="GELB" else "Kein Glatteisrisiko")
     uv_l = ("Extrem (11+)","ORANGE") if uv_v>=11 else (("Sehr hoch (8-10)","ORANGE") if uv_v>=8 else (("Hoch (6-7)","GELB") if uv_v>=6 else (("Mäßig (3-5)","GELB") if uv_v>=3 else ("Niedrig (0-2)","GRUEN"))))
@@ -740,7 +751,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     if glatt=="ROT": 
         gefahren_rot.append("GLATTEIS")
         ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
-        if glatt=="ROT": begr = f"Glatteis-Alarm: Akute Glatteis-/Eisregengefahr bei {t_akt}°C und Niederschlag ({max_r3h}mm/3h)!"
+        if glatt=="ROT": begr = f"Glatteis-Alarm: Akute Glatteis-/Eisregengefahr bei {t_akt}°C und Niederschlag ({rot_r3h}mm/3h)!"
     elif (wb_l[1]=="ORANGE" or hitze=="ORANGE") and ampel in ("GRUEN", "GELB"):
         ampel, titel = "ORANGE", "VORWARNUNG"
         teile = ([f"Waldbrandgefahr {wb_l[0]} ({trock_d} Tage trocken, Boden {max_saett}%)"] if wb_l[1]=="ORANGE" else []) + ([f"Hitze {t_akt}°C"] if hitze=="ORANGE" else [])
@@ -890,7 +901,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                                           "waldbrand": (wb_st, wb_dwd)})
     except Exception as err:
         _LOGGER.error("Sparten-Archiv: %s", err)
-    alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], max_r3h, max_boeen, daten_ok=daten_ok)
+    alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], rot_r3h, rot_boeen, daten_ok=daten_ok)
     _atomic_json_write("/config/.storage/unwetter_ki_heartbeat.json", {"last_run": time.time()})
     hb_url = (cfg_entry.get(CONF_HEARTBEAT_URL) or "").strip()
     if hb_url:

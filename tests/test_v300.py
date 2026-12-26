@@ -119,5 +119,36 @@ class TestAlarmregeln(V297):
         self.assertEqual(rufe[1]["data"]["push"], {"sound": "none", "interruption-level": "passive"})
 
 
+class TestFernring(V297):
+    """Der Fernring (15 km) allein löst höchstens GELB aus, Ort und Nahring weiter ROT."""
+    def ein_punkt(self, punkt, heim=True, **werte):
+        ll = uk._messpunkte(HEIM, CFG_ENTRY["latitude"], CFG_ENTRY["longitude"])[punkt]
+        basis = V297.welt(self, heim=heim)
+        def get(url, params=None, timeout=None, **k):
+            a, p = basis(url, params=params, timeout=timeout, **k), params or {}
+            if "open-meteo" in url and "models" not in p and (p.get("latitude"), p.get("longitude")) == ll:
+                h = a.json()["hourly"]
+                for f, w in werte.items(): h[f] = [w] * len(h["time"])
+            return a
+        with mock.patch.object(self, "welt", lambda **kw: get): return self.l()
+
+    def test_fern_nur_gelb(self):
+        for werte in ({"precipitation": 25.0}, {"wind_gusts_10m": 100.0}, {"cape": 2000.0, "precipitation": 4.0}):
+            st, m = self.ein_punkt("Fern NW (Ilmmünster)", **werte)
+            self.assertEqual((st["ampel"], m), ("GELB", ""), werte); self.assertIn("weiteren Umkreis", st["ki_begruendung"])
+
+    def test_nahring_und_ort_bleiben_rot(self):
+        for punkt in ("Sektor West (Kranzberg)", HEIM):
+            st, m = self.ein_punkt(punkt, precipitation=25.0); self.assertEqual(st["ampel"], "ROT", punkt); self.assertIn("25.0mm/h", st["ki_begruendung"])
+        self.assertEqual(self.ein_punkt("Sektor Süd (Neufahrn)", wind_gusts_10m=100.0)[0]["ampel"], "ROT")
+
+    def test_nahe_punkte_fehlen(self):
+        """Ohne einen einzigen nahen Punkt zählen die fernen, damit kein Alarm verloren geht."""
+        nah = [n for n in uk._messpunkte(HEIM, 48, 11) if not n.startswith("Fern")]
+        voll = uk._messpunkte(HEIM, CFG_ENTRY["latitude"], CFG_ENTRY["longitude"])
+        with mock.patch.object(uk, "_messpunkte", lambda *a: {k: v for k, v in voll.items() if k not in nah}):
+            self.assertEqual(self.l(boeen=100.0)[0]["ampel"], "ROT")
+
+
 if __name__ == "__main__":
     unittest.main()
