@@ -3,6 +3,7 @@ import logging, base64, json, os, re, time, tempfile, shutil, threading
 from datetime import datetime, timedelta
 import requests
 from .const import DATEN_DIR, DATEN_DATEIEN, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY, CONF_TG_TEST_CHAT, CONF_BARK_KEYS, CONF_NTFY_TOPIC
+from . import anmeldung
 
 _LOGGER = logging.getLogger(__name__)
 TG_BASE = "https://" + "api.tele" + "gram.org/bot"
@@ -109,25 +110,53 @@ def sende_ha_wecker(cfg, titel, text, leise=False):
 BARK_MAX = 10  # der öffentliche Bark-Server nimmt höchstens 10 Geräte je Anfrage
 BARK_URL, NTFY_URL = "https://api." + "day.app/push", "https://" + "ntfy.sh/"
 
-def sende_weckruf(cfg, titel, text, leise=False):
-    """v3.0.0: lauter Alarm für Handys ohne Home Assistant, auch bei Stummschaltung (Bark = iPhone 30 s Dauerton, ntfy = Android).
-    Im Testmodus klingelt nur das erste iPhone der Liste, nie das Dorf. Ein Ausfall stört Telegram nicht."""
-    keys = [k.strip() for k in (cfg.get(CONF_BARK_KEYS) or "").split(",") if k.strip()]
-    topic = (cfg.get(CONF_NTFY_TOPIC) or "").strip()
-    if cfg.get("_testmodus"):
-        keys, topic, titel = keys[:1], "", "TEST: " + titel
-    ton = {"level": "passive"} if leise else {"level": "critical", "volume": "10", "call": "1", "sound": "alarm"}
-    auftraege = [("Bark", BARK_URL, {"title": titel, "body": text, "group": "Unwetter", "device_keys": keys[i:i + BARK_MAX], **ton}) for i in range(0, len(keys), BARK_MAX)]
-    if topic:
-        auftraege.append(("ntfy", NTFY_URL, {"topic": topic, "title": titel, "message": text, "priority": 2 if leise else 5}))
-    for name, url, payload in auftraege:
+TON_LAUT = {"level": "critical", "volume": "10", "call": "1", "sound": "alarm"}
+
+def _sende_auftraege(name, url, auftraege):
+    """Zwei Versuche je Nachricht. Nach drei Fehlschlägen hintereinander gilt der Dienst als ausgefallen, damit der Wächter nicht hängt."""
+    fehler = 0
+    for payload in auftraege:
         for versuch in range(2):
             try:
                 requests.post(url, json=payload, timeout=10).raise_for_status()
+                fehler = 0
                 break
             except Exception as err:
                 _LOGGER.error("Weckruf %s Fehler: %s", name, err)
                 if versuch == 0: time.sleep(3)
+        else:
+            fehler += 1
+            if fehler >= 3: return
+
+def sende_weckruf(cfg, titel, text, leise=False):
+    """v3.0.0: lauter Alarm für Handys ohne Home Assistant, auch bei Stummschaltung (Bark = iPhone 30 s Dauerton, ntfy = Android).
+    Empfänger: Felder der Integration + Selbst-Anmeldungen. Im Testmodus klingelt nur das erste iPhone der Liste, nie das Dorf.
+    Angemeldete Android-Handys bekommen nur den lauten Alarm (Tagesgrenze von ntfy.sh), alles Leise steht in Telegram."""
+    keys = [k.strip() for k in (cfg.get(CONF_BARK_KEYS) or "").split(",") if k.strip()]
+    topics = [t for t in [(cfg.get(CONF_NTFY_TOPIC) or "").strip()] if t]
+    if cfg.get("_testmodus"):
+        keys, topics, titel = keys[:1], [], "TEST: " + titel
+    else:
+        keys = list(dict.fromkeys(keys + anmeldung.empfaenger("i")))
+        if not leise: topics = list(dict.fromkeys(topics + anmeldung.empfaenger("a")))
+    ton = {"level": "passive"} if leise else TON_LAUT
+    _sende_auftraege("Bark", BARK_URL, [{"title": titel, "body": text, "group": "Unwetter", "device_keys": keys[i:i + BARK_MAX], **ton} for i in range(0, len(keys), BARK_MAX)])
+    _sende_auftraege("ntfy", NTFY_URL, [{"topic": t, "title": titel, "message": text, "priority": 2 if leise else 5} for t in topics])
+
+def probealarm(art, code):
+    """Lauter Probealarm an genau ein Handy: 'ok', 'schluessel' (Bark kennt den Schlüssel nicht) oder 'stoerung'."""
+    titel, text = "🔔 PROBEALARM Unwetter-Wächter", "Keine echte Warnung. So klingt der Alarm, wenn es ernst wird."
+    try:
+        if art == "i":
+            r = requests.post(BARK_URL, json={"title": titel, "body": text, "group": "Unwetter", "device_key": code, **TON_LAUT}, timeout=10)
+            if r.status_code == 400: return "schluessel"
+        else:
+            r = requests.post(NTFY_URL, json={"topic": code, "title": titel, "message": text, "priority": 5}, timeout=10)
+        r.raise_for_status()
+        return "ok"
+    except Exception as err:
+        _LOGGER.error("Probealarm Fehler: %s", type(err).__name__)
+        return "stoerung"
 
 ENTWARNUNG_NACH_SEK = 1140  # 3 ruhige Läufe in Folge (0, 10, 20 min), vorher keine Entwarnung
 REGEN_ESKALATION_SEK = 1500  # deutlich mehr Regen: frühestens nach 25 min erneut alarmieren
@@ -223,16 +252,27 @@ def get_tg_invite(cfg):
         except Exception: pass
     return ""
 
+_POLL_LOCK = threading.Lock()
+
 def poll_telegram_feedback(cfg):
+    """Knöpfe unter den Alarmen und Anmeldungen abholen. Läuft die vorige Abfrage noch, wird diese ausgelassen."""
+    if not _POLL_LOCK.acquire(blocking=False): return
+    try: _poll_telegram(cfg)
+    finally: _POLL_LOCK.release()
+
+def _poll_telegram(cfg):
     tok = cfg.get(CONF_TG_TOKEN)
     if not tok: return
     off_f, ev_f = "/config/.storage/unwetter_ki_tg_offset.json", os.path.join(DATEN_DIR, "gelernte_ereignisse.json")
     try: offset = json.load(open(off_f)).get("offset", 0)
     except Exception: offset = 0
     try:
-        res = requests.get(f"{TG_BASE}{tok}/getUpdates", params={"offset": offset, "timeout": 1, "allowed_updates": '["callback_query"]'}, timeout=8).json()
+        res = requests.get(f"{TG_BASE}{tok}/getUpdates", params={"offset": offset, "timeout": 1, "allowed_updates": '["callback_query","message"]'}, timeout=8).json()
         for upd in res.get("result", []):
             offset = max(offset, upd["update_id"] + 1)
+            if upd.get("message"):
+                anmeldung.verarbeite_nachricht(cfg, upd["message"])
+                continue
             cb = upd.get("callback_query") or {}
             data, cb_id, msg = cb.get("data", ""), cb.get("id"), cb.get("message") or {}
             if not data.startswith(("ki_treffer_", "ki_fehlalarm_", "ki_test_")): continue
@@ -256,7 +296,7 @@ def poll_telegram_feedback(cfg):
                 requests.post(f"{TG_BASE}{tok}/editMessageReplyMarkup", json={"chat_id": msg["chat"]["id"], "message_id": msg["message_id"], "reply_markup": {"inline_keyboard": [[{"text": status_lbl, "callback_data": "done"}]]}}, timeout=5)
         _atomic_json_write(off_f, {"offset": offset})
     except Exception as err:
-        _LOGGER.debug(f"Telegram Poll Hinweis: {err}")
+        _LOGGER.debug("Telegram Poll Hinweis: %s", str(err).replace(str(tok), "***"))
 
 # --- v2.7.4: Lern-Archiv (ein Eintrag pro Tag, für die Webseite) ---
 LERN_ARCHIV_MAX = 400

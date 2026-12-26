@@ -3,6 +3,7 @@
 shell_command:
   waechter_kopie_lauf: "setsid python3 -B /config/waechter_kopie/kopie_lauf.py > /config/waechter_kopie/letzter_lauf.txt 2>&1 &"
   waechter_kopie_probe: "setsid python3 -B /config/waechter_kopie/kopie_lauf.py --probe > /config/waechter_kopie/probe.txt 2>&1 &"
+  waechter_anmeldung_test: "setsid python3 -B /config/waechter_kopie/anmeldung_test.py > /config/waechter_kopie/anmeldung.txt 2>&1 &"
 automation:
   - id: waechter_kopie_lauf
     alias: Wächter-Kopie testen

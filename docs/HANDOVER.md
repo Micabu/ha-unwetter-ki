@@ -133,8 +133,9 @@
 * Fernring (15 km) löst allein höchstens GELB aus (`fern_alarm`), ROT nur durch Ort und Nahring (5 km), Radar und DWD. Rückblick E3 (alte Messpunkte): 16,5 auf 10,5 ROT-Tage/Jahr ohne Ereignis, weiter 4 von 6 Fluten.
 * Jeder ROT-Alarm trägt den Satz, dass Fehlwarnungen möglich sind und amtliche Warnungen gelten (`helpers.HINWEIS`, Michael 26.12.).
 * Weckruf (Michael 26.12.): `helpers.sende_weckruf` klingelt auch bei stummem Handy, Bark fürs iPhone (30 s Dauerton) und ntfy für Android. Felder `bark_keys`, `ntfy_topic` in der Integration. Testmodus erreicht nur den ersten Bark-Schlüssel. ntfy-Kanäle auf dem öffentlichen Server kann jeder beschreiben, der den Namen kennt: für größere Gruppen eigener Server nötig.
+* Selbst-Anmeldung (Michael 26.12.): `anmeldung.py` nimmt private Nachrichten an den Bot an (`/start i_<Bark-Schlüssel>`, `/start a_<ntfy-Kanal>`, `Test`, `Stopp`), schickt einen Probealarm und speichert nur Telegram-Kennung, Handy-Art, Schlüssel und Datum in `unwetter_ki_daten/anmeldungen.json` (nie hochladen). Jedes Android-Handy hat einen eigenen zufälligen Kanal. Grenzen: 200 iPhones, 50 Android (ntfy.sh). Seite: `anmelden/` in suenzhausen-wetter, liest den Botnamen aus `status.anmeldung`. Test ohne den laufenden Wächter: `kopie/anmeldung_test.py` mit eigenem Test-Bot. Tests: `tests/test_anmeldung.py` (13).
 * `kopie/`: Startprogramm für den Parallelbetrieb auf dem Pi (`/config/waechter_kopie`), sendet nichts, liest den laufenden Wächter nur. Vergleich in `protokoll/vergleich.csv`, `--stand` und `--probe`. Ende: Paketdatei löschen, YAML neu laden.
-* Tests: `test_v300.py` (23), `test_kopie.py` (3), gesamt 121.
+* Tests: `test_v300.py` (23), `test_kopie.py` (3), gesamt 134.
 
 ## v2.9.7 (vorbereitet 26.12.2026, NICHT eingespielt) – Alarm-Sicherheit
 * Entwarnung: erst nach 3 ruhigen Läufen (20 min) und nur, wenn mindestens 5 Punkte vollständige Daten haben. Vorher löste ein Datenausfall während ROT eine ENTWARNUNG aus. Im Testmodus weiter sofort.

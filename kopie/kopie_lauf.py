@@ -73,7 +73,7 @@ def vorbereiten(daten):
     # Code mit eigenen Pfaden erzeugen und prüfen, dass kein Live-Pfad übrig ist
     ziel = os.path.join(daten, "code", "unwetter_ki")
     os.makedirs(ziel, exist_ok=True)
-    for fn in ("__init__.py", "const.py", "database.py", "helpers.py", "ki_modell.py", "sparten.py", "waechter.py"):
+    for fn in ("__init__.py", "anmeldung.py", "const.py", "database.py", "helpers.py", "ki_modell.py", "sparten.py", "waechter.py"):
         with open(os.path.join(QUELLE, fn), encoding="utf-8") as f:
             text = f.read()
         text = text.replace("/config/.storage", store).replace("/config/unwetter_ki_daten", lern)
