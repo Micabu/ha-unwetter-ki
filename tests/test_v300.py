@@ -2,7 +2,8 @@
 import json, os, unittest
 from datetime import datetime, timedelta
 from unittest import mock
-from test_review_fixes import Basis, DATEN, STORE, uk
+from test_review_fixes import Basis, CFG_ENTRY, DATEN, STORE, uk
+from test_v297 import V297, HEIM
 from unwetter_ki import sparten, waechter
 
 
@@ -31,6 +32,39 @@ class TestV300(Basis):
         waechter.aufraeumen(); sparten.tagesjob()
         self.assertEqual([con.execute(f"SELECT COUNT(*) FROM {t} WHERE zeit = ?", (alt,)).fetchone()[0] for t in ("messung", "pegel")], [1, 1])
         con.close()
+
+
+class TestMoorboden(V297):
+    """Ein Punkt im Moos (0,66 m³/m³) darf Ampel und KI-Risiko nicht hochtreiben; echte Nässe am Ort muss weiter zählen."""
+    MOOR = "Fern SO (Eichenried)"
+
+    def welt(self, moor=0.66, **kw):
+        basis, (lat, lon) = super().welt(**kw), uk._messpunkte(HEIM, CFG_ENTRY["latitude"], CFG_ENTRY["longitude"])[self.MOOR]
+        def get(url, params=None, timeout=None, **k):
+            a = basis(url, params=params, timeout=timeout, **k)
+            if "open-meteo" in url and ((params or {}).get("latitude"), (params or {}).get("longitude")) == (lat, lon) and "models" not in params:
+                for f in ("soil_moisture_0_to_7cm", "soil_moisture_7_to_28cm"): a.json()["hourly"][f] = [moor] * len(a.json()["hourly"]["time"])
+            return a
+        return get
+
+    def test_moor_zaehlt_wie_heimatpunkt(self):
+        st, _ = self.l(boden=0.39)
+        self.assertEqual((st["ampel"], st["spitzenwerte_trichter"]["bodensaettigung_prozent"]), ("GRUEN", 80))
+        v = st["trichter_vergleich"]
+        self.assertEqual([k for k in v if v[k]["moorboden"]], [self.MOOR])
+        self.assertLess(st["gefahren_index"]["regen_prozent"], 70)
+
+    def test_moor_bleibt_im_sommer_erkannt(self):
+        self.l(boden=0.39); st, _ = self.l(minute=20, boden=0.24, moor=0.44)
+        self.assertEqual(st["spitzenwerte_trichter"]["bodensaettigung_prozent"], 30)
+
+    def test_moor_ohne_heimatpunkt_und_im_ersatzbetrieb(self):
+        st, _ = self.l(boden=0.39, heim=False); self.assertEqual(st["spitzenwerte_trichter"]["bodensaettigung_prozent"], 80)
+        self.l(boden=0.39); st, _ = self.l(minute=20, om=False); self.assertEqual(st["spitzenwerte_trichter"]["bodensaettigung_prozent"], 80)
+
+    def test_echte_naesse_und_regen_zaehlen_weiter(self):
+        st, _ = self.l(boden=0.45); self.assertEqual(st["spitzenwerte_trichter"]["bodensaettigung_prozent"], 100)
+        st, msg = self.l(minute=20, boden=0.45, regen=15.0); self.assertEqual(st["ampel"], "ROT"); self.assertIn("FLUT", msg.upper())
 
 
 if __name__ == "__main__":

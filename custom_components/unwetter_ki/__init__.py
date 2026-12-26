@@ -23,6 +23,8 @@ BODEN_TROCKEN_M3, BODEN_NASS_M3 = 0.15, 0.45
 
 BODEN_CACHE = "/config/.storage/unwetter_ki_boden_cache.json"
 BODEN_CACHE_MAX_H = 72  # Bodenfeuchte ändert sich langsam: im Ersatzbetrieb letzten Wert weiter nutzen
+# Mineralböden fassen höchstens ~0,52 m³/m³ Wasser, Moorboden bis ~0,86. Er meldete dauerhaft 100 % und KI-Risiko 99 % (Eichenried, 26.12.2026)
+MOOR_M3 = 0.55
 
 def _boden_pct(sm):
     return min(100, max(0, round((float(sm) - BODEN_TROCKEN_M3) / (BODEN_NASS_M3 - BODEN_TROCKEN_M3) * 100)))
@@ -432,6 +434,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     om_fehler = 0
     # v2.9.7: Bright Sky kennt keine Bodenfeuchte -> letzten bekannten Wert je Punkt weiterführen (vorher 0 % Boden)
     boden_cache, ersatz = _lade_json(BODEN_CACHE, {}), set()
+    boden_ref = None  # Bodenfeuchte des ersten Punkts mit normalem Boden (in der Regel der Heimatpunkt), gilt für Moor-Punkte
     for name, (plat, plon) in punkte.items():
         # FIX K3: Open-Meteo -> Brightsky-Fallback -> Punkt überspringen; kein Abbruch des ganzen Laufs
         om_ok = om_fehler < 2
@@ -480,8 +483,14 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             if p.iloc[i] >= 0.2: dauer += 1
             else: break
 
+        # v3.0.0: Moorboden sagt nichts über die Hänge am Ort. Einmal erkannt, gilt der Punkt dauerhaft als Moor (auch wenn er im Sommer trockener ist)
+        moor = bool((boden_cache.get(name) or {}).get("moor")) or max(float(b1.max()), float(b2.max())) > MOOR_M3
+        if moor and boden_ref:
+            b1, b2 = (pd.Series(r.reindex(t).ffill().bfill().values) for r in boden_ref)
+        elif not moor and boden_ref is None and float(b1.iloc[idx_now]) > 0:
+            boden_ref = (pd.Series(b1.values, index=t), pd.Series(b2.values, index=t))
         if name not in ersatz and "soil_moisture_0_to_7cm" in h and float(b1.iloc[idx_now]) > 0:
-            boden_cache[name] = {"ts": time.time(), "b1": float(b1.iloc[idx_now]), "b2": float(b2.iloc[idx_now])}
+            boden_cache[name] = {"ts": time.time(), "b1": float(b1.iloc[idx_now]), "b2": float(b2.iloc[idx_now]), **({"moor": True} if moor else {})}
         saett = _boden_pct(b1.iloc[idx_now])
         trend = saett - _boden_pct(b1.iloc[max(0, idx_now-3)])
         m_werte = {"icon_d2": round(float(p_icon.iloc[idx_now:idx_now+3].sum()), 1), "ecmwf_ifs025": round(float(p_ecmwf.iloc[idx_now:idx_now+3].sum()), 1), "gfs_seamless": round(float(p_gfs.iloc[idx_now:idx_now+3].sum()), 1)}
@@ -609,7 +618,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
             "temp_c": _w(temp), "taupunkt_c": _w(dew), "luftfeuchte_pct": _w(col("relative_humidity_2m"), 0), "druck_hpa": _w(col("pressure_msl")),
             "wind_kmh": _w(w_spd), "wind_dir": _wind_dir(float(w_dir.iloc[idx_now])), "boeen_jetzt_kmh": _w(w_gst), "cape": round(c_max),
             "regen_prob_pct": round(float(col("precipitation_probability").iloc[idx_now:idx_now+3].max())), "uv": _w(uv), "regen_jetzt_mm": _w(p),
-            "boden_tief_pct": _boden_pct(b2.iloc[idx_now]), "radar_mm_h": radar_mm.get(name), "modelle_3h_mm": m_werte, "ensemble_pct": eps_prob if eps_m else None})
+            "boden_tief_pct": _boden_pct(b2.iloc[idx_now]), "moorboden": moor, "radar_mm_h": radar_mm.get(name), "modelle_3h_mm": m_werte, "ensemble_pct": eps_prob if eps_m else None})
     _atomic_json_write(BODEN_CACHE, boden_cache)
     # v2.9.7: fehlt nur der Heimatpunkt, Temperatur/Taupunkt der Nachbarpunkte nehmen (vorher 0 °C -> Glatteis-Alarm im Sommer)
     if orte_erg and cfg_entry[CONF_ORT] not in orte_erg:

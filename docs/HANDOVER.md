@@ -128,8 +128,9 @@
 ## v3.0.0 (Test-Kopie ab 26.12.2026, Aufspielen auf den echten Wächter geplant am 01.01.2027)
 * Enthält v2.9.7 (Alarm-Sicherheit) und das Paket Modell-Status/Messpunkte/Handlungssätze (unten).
 * Waldbrand-Ring: Stufe 1 = 0 %, Stufe 5 = 100 %. Regenfaktor der Tagesmengen: Stationswert, ohne genug Messungen 1,0 (alte Schätzung 1,5 entfällt). Treffsicherheits-Sensoren erst ab 5 Regenstunden. KI-Daten werden nie mehr gelöscht.
+* Moorboden (erster Fund der Test-Kopie, 26.12.): Der neue Punkt Eichenried liegt im Erdinger Moos (0,66 m³/m³) und meldete dauerhaft 100 % und KI-Risiko 99 %. Punkte über 0,55 gelten dauerhaft als Moor (`moor` im Boden-Cache, `moorboden` in status.json) und übernehmen die Bodenfeuchte des Heimatpunkts. Ihr Regen und Wind zählen weiter.
 * `kopie/`: Startprogramm für den Parallelbetrieb auf dem Pi (`/config/waechter_kopie`), sendet nichts, liest den laufenden Wächter nur. Vergleich in `protokoll/vergleich.csv`, `--stand` und `--probe`. Ende: Paketdatei löschen, YAML neu laden.
-* Tests: `test_v300.py` (4), `test_kopie.py` (3), gesamt 102.
+* Tests: `test_v300.py` (8), `test_kopie.py` (3), gesamt 106.
 
 ## v2.9.7 (vorbereitet 26.12.2026, NICHT eingespielt) – Alarm-Sicherheit
 * Entwarnung: erst nach 3 ruhigen Läufen (20 min) und nur, wenn mindestens 5 Punkte vollständige Daten haben. Vorher löste ein Datenausfall während ROT eine ENTWARNUNG aus. Im Testmodus weiter sofort.
