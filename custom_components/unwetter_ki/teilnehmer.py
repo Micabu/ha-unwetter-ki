@@ -105,7 +105,7 @@ class TeilnehmerKnopf(_Basis, ButtonEntity):
         elif self._key == "probe_einer":
             text = await lauf(anmeldung.probe_nr, g["nr"])
         elif self._key == "entfernen":
-            text = await lauf(anmeldung.entferne_nr, self._entry.data, g["nr"])
+            text = await lauf(anmeldung.entferne_nr, self._data.get("cfg", self._entry.data), g["nr"])
         elif self._key == "umbenennen":
             text = await lauf(anmeldung.benenne_um, g["nr"], w.pop("name", ""))
         elif self._key == "probe_alle":
