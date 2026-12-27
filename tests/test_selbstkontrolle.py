@@ -108,7 +108,7 @@ class TestSelbstkontrolle(Welt):
         self.assertEqual(self.pruefe("ROT", {HEIM: {"boeen_kmh": 100}}, verlauf=rot[-30:]), [])
 
     def test_amtliches_unwetter_ohne_rot_wird_gemeldet(self):
-        st, _ = self.l(alerts=[WARN("HEFTIGER STARKREGEN", "Amtliche UNWETTERWARNUNG vor HEFTIGEM STARKREGEN", severity="severe")], boden=0.3)
+        st, _ = self.l(alerts=[WARN("GEWITTER", "Amtliche UNWETTERWARNUNG vor GEWITTER", severity="severe")])
         self.assertEqual(st["ampel"], "GELB"); self.assertIn("Amtliches Unwetter", self.funde(st))
 
     def test_stoerung_der_kontrolle_haelt_alarm_nicht_auf(self):
@@ -172,6 +172,34 @@ class TestMessungUndNiederschlagsart(Welt):
     def test_eisregen_warnung_ohne_wetterdaten(self):
         st, _ = self.l(om=False, bs=False, alerts=[WARN("GLATTEIS")])
         self.assertEqual(st["ampel"], "ROT"); self.assertIn("GLATTEIS", st["ki_begruendung"])
+
+
+class TestVorwarnung(Welt):
+    REGEN = [WARN("HEFTIGER STARKREGEN", "Amtliche UNWETTERWARNUNG vor HEFTIGEM STARKREGEN", severity="severe")]
+
+    def test_einmal_leise_dann_laut_bei_eigenen_werten(self):
+        n = len(self.posts)
+        st, tg = self.l(alerts=self.REGEN)
+        self.assertEqual((st["ampel"], st["selbstkontrolle"]), ("GELB", [])); self.assertIn("VORWARNUNG", tg)
+        self.assertTrue([p for p in self.posts[n:] if "VORWARNUNG" in p.get("text", "")][0]["disable_notification"])
+        for m in range(10, 300, 40): self.assertEqual(self.l(m, alerts=self.REGEN)[1], "")
+        st, tg = self.l(310, alerts=self.REGEN, regen=25.0)
+        self.assertEqual(st["ampel"], "ROT"); self.assertIn("HANGABFLUSS-ALARM", tg); self.assertNotIn("VORWARNUNG", tg)
+        self.assertNotIn("VORWARNUNG", " ".join(self.l(m, alerts=self.REGEN)[1] for m in range(320, 380, 10)))
+        for m in (520, 550): self.l(m)  # Entwarnung (ohne Radar erst nach 2 h)
+        self.assertIn("VORWARNUNG", self.l(900, alerts=self.REGEN)[1], "am nächsten Tag wieder")
+
+    def test_nicht_bei_einfacher_oder_spaeterer_warnung(self):
+        for a in (WARN("STARKREGEN", severity="moderate"), {**self.REGEN[0], "onset": IN(8), "expires": IN(12)}):
+            with self.subTest(a): self.assertEqual(self.l(alerts=[a])[1], "")
+
+    def test_voller_boden_bleibt_rot(self):
+        st, tg = self.l(alerts=self.REGEN, boden=0.44)
+        self.assertEqual(st["ampel"], "ROT"); self.assertNotIn("VORWARNUNG", tg)
+
+    def test_telegram_gestoert_wird_nachgeholt(self):
+        self.l(alerts=self.REGEN, tg=False)
+        self.assertIn("VORWARNUNG", self.l(10, alerts=self.REGEN)[1])
 
 
 class TestRadarAusfall(Welt):

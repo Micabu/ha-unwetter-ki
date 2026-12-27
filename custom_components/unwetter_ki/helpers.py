@@ -213,8 +213,9 @@ REGEN_ESKALATION_SEK = 1500  # deutlich mehr Regen: frühestens nach 25 min erne
 HINWEIS = "Automatische private Vorhersage, Fehlwarnungen sind möglich. Bitte auch die amtlichen Warnungen beachten (DWD, NINA)."
 
 RADAR_AUSFALL_SEK = 2 * 3600
+VORWARNUNG_PAUSE_SEK = 3 * 3600  # dieselbe amtliche Warnung nur einmal, auch wenn der DWD sie zwischendurch erneuert
 
-def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, radar_ok=True):
+def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, radar_ok=True, vorwarnung=""):
     """daten_ok=False (Wetterdienste ausgefallen/Ersatzbetrieb): ein laufender Alarm wird NICHT entwarnt (v2.9.7)."""
     # v2.9.1: Testmodus hat einen eigenen Alarm-Zustand -> nach dem Test keine Entwarnung an die Gruppe
     st_f = "/config/.storage/unwetter_ki_alarm" + ("_test" if cfg.get("_testmodus") else "") + ".json"
@@ -233,6 +234,11 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, rad
     elif ampel != "ORANGE" and st.get("orange"):
         st["orange"] = False
         _atomic_json_write(st_f, st)
+    if vorwarnung:
+        gemeldet = ampel == "ROT" or st.get("active") or now - st.get("vorwarnung", 0) < VORWARNUNG_PAUSE_SEK
+        if gemeldet or sende_telegram(cfg, f"🟡 <b>VORWARNUNG ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\nDWD: {vorwarnung}. Im Ort ist noch keine akute Gefahr erkennbar, der Wächter prüft alle 10 Minuten. Bitte Gräben, Einläufe und Keller im Blick behalten.\n<i>Kein Unwetteralarm. Kommt die Gefahr näher, folgt ein lauter Alarm.</i>", leise=True) is not False:
+            st["vorwarnung"] = now
+            if typ != "TEST": _atomic_json_write(st_f, st)
     # v3.0.0: Flut und Hagel sieht oft nur das Radar. Fehlt es, ist "kein Regen" keine Entwarnung (höchstens 2 h, dann zählen die Modelle)
     if radar_ok or ampel == "ROT": st.pop("radar_weg", None)
     elif st.get("active") and st.get("typ") in ("FLUT", "HAGEL") and now - st.setdefault("radar_weg", now) < RADAR_AUSFALL_SEK: daten_ok = False

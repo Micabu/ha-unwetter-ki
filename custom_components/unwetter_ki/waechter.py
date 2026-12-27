@@ -346,7 +346,7 @@ def bewerte_lauf(ampel, plausi_stufe, radar_ok, station_ok, modelle_3h, schwelle
 
 
 # ---------------------------------------------------------------- Selbstkontrolle jeder Entscheidung (v3.0.0)
-AMTLICH_AKUT = ("REGEN", "GEWITTER", "HAGEL", "STURM", "ORKAN", "GLATTEIS", "TAUWETTER")
+AMTLICH_AKUT = ("GEWITTER", "HAGEL", "STURM", "ORKAN", "GLATTEIS")  # Regen und Tauwetter: eigene Regel mit leiser Vorwarnung
 FLATTERN_AB, ROT_DAUER_H = 4, 12
 
 

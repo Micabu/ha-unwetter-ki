@@ -747,6 +747,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     # Vorabinformationen und Warnungen, die erst in Stunden beginnen, sind bis dahin nur GELB
     dwd_akut = [x for x in dwd if not x["spaeter"]]
     dwd_stark = any(regen_warnung(x) for x in dwd_akut)
+    # Michael 27.12.: amtliches Unwetter durch Regen bei aufnahmefähigem Boden bleibt GELB, die Gruppe bekommt eine leise Vorwarnung
+    dwd_vorwarnung = next((x["headline"] for x in dwd_akut if x["unwetter"] and regen_warnung(x)), "")
     dwd_text = lambda *ws: next((x["headline"] for x in dwd_akut if any(w in _wt(x) for w in ws)), "")
     dwd_sturm = any(any(w in _wt(x) for w in STURM_ROT) for x in dwd_akut)
     dwd_hagel = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["HAGEL","SCHWERES GEWITTER"]) for x in dwd_akut)
@@ -979,7 +981,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                                           "waldbrand": (wb_st, wb_dwd)})
     except Exception as err:
         _LOGGER.error("Sparten-Archiv: %s", err)
-    alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], rot_r3h, rot_boeen, daten_ok=daten_ok, radar_ok=radar_ok)
+    alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], rot_r3h, rot_boeen, daten_ok=daten_ok, radar_ok=radar_ok, vorwarnung=dwd_vorwarnung)
     helpers.melde_selbstkontrolle(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, funde)  # nach dem Alarm, sonst stört die Nachricht den Weckton
     _atomic_json_write("/config/.storage/unwetter_ki_heartbeat.json", {"last_run": time.time()})
     hb_url = (cfg_entry.get(CONF_HEARTBEAT_URL) or "").strip()
