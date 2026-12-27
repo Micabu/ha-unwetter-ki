@@ -81,7 +81,7 @@ views:
             content: |
               {% set g = state_attr('select.alarm_teilnehmer_ausgewahltes_handy', 'handy') %}
               {% if g %}
-              **{{ g.name | escape }}** · {{ g.handy }}{{ ' (' ~ (g.modell | escape) ~ ')' if g.modell }}, angemeldet über {{ g.weg | replace('von Hand', 'Eintrag von Hand') }} am {{ g.seit }} Uhr
+              **{{ g.name | escape }}** · {{ g.handy }}{{ ' (' ~ (g.modell | escape) ~ ')' if g.modell and g.modell | lower != g.handy | lower }}, angemeldet über {{ g.weg | replace('von Hand', 'Eintrag von Hand') }} am {{ g.seit }} Uhr
               {% if g.problem == 'schluessel' %}
               ❌ Bark kennt dieses Handy nicht mehr. Wahrscheinlich wurde die App gelöscht. Bitte entfernen und neu anmelden lassen.
               {% elif g.problem == 'nicht gehört' %}

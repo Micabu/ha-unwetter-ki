@@ -382,7 +382,8 @@ def verarbeite_antwort(person, data):
     if frage in ("hoer", "oft"):
         return "Wie war das Handy beim Probealarm eingestellt?", _knoepfe(nr, ("🔕 Stumm", "stumm_ja"), ("🌙 Nicht stören", "stumm_ruhe"), ("🔔 Normal", "stumm_nein"))
     if "frage" in g:
-        return "Letzte Frage, freiwillig: Welches Handy haben Sie? Schreiben Sie es einfach hier in den Chat, zum Beispiel: Samsung Galaxy A54", _knoepfe(nr, ("Überspringen", "handy_nein"))
+        beispiel = "iPhone 15" if g["art"] == "i" else "Samsung Galaxy A54"
+        return f"Letzte Frage, freiwillig: Welches Modell haben Sie genau? Schreiben Sie es einfach hier in den Chat, zum Beispiel: {beispiel}", _knoepfe(nr, ("Überspringen", "handy_nein"))
     return _abschluss(g), None
 
 

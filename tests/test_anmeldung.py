@@ -153,7 +153,7 @@ class TestAnmeldung(V297):
     def test_fragen_nach_dem_probealarm(self):
         frage = self.bot(f"/start a_{KANAL}")[0][1]; self.assertIn("Wofür?", frage); self.assertIn("freiwillig", frage)
         r = self.naechste(self.knopf("hoer_ja_1")); self.assertIn("Wie oft", r["text"]); self.assertEqual([k["callback_data"] for k in r["reply_markup"]["inline_keyboard"][0]], ["oft_1_1", "oft_5_1", "oft_mehr_1"])
-        self.assertIn("eingestellt", self.naechste(self.knopf("oft_mehr_1"))["text"]); r = self.naechste(self.knopf("stumm_ja_1")); self.assertIn("Welches Handy", r["text"])
+        self.assertIn("eingestellt", self.naechste(self.knopf("oft_mehr_1"))["text"]); r = self.naechste(self.knopf("stumm_ja_1")); self.assertIn("Welches Modell", r["text"]); self.assertIn("Samsung", r["text"])
         self.assertIn("funktioniert", self.bot("Samsung  Galaxy\nA54")[0][0]); g = self.geraet(1)
         self.assertEqual((g["gehoert"], g["oft"], g["stumm"], g["modell"], g["problem"]), ("ja", "öfter", "ja", "Samsung Galaxy A54", ""))
         self.assertIn("anmelden/", self.bot("Samsung")[0][0])   # nur einmal gefragt, danach wieder normale Antwort
