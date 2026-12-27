@@ -131,6 +131,7 @@ def _con(pfad=None):
             icon_d2 REAL, ecmwf_ifs025 REAL, gfs_seamless REAL, mix REAL, temp REAL, boeen REAL, druck REAL,
             PRIMARY KEY (lauf, ziel));
         CREATE TABLE IF NOT EXISTS messung (zeit TEXT PRIMARY KEY, temp REAL, regen_60 REAL, boeen REAL, druck REAL);
+        CREATE TABLE IF NOT EXISTS boeen_std (zeit TEXT PRIMARY KEY, boeen REAL);
         CREATE TABLE IF NOT EXISTS entscheidung (zeit TEXT PRIMARY KEY, ampel TEXT, begr TEXT, max_1h REAL, max_r3h REAL,
             max_boeen REAL, risiko REAL, radar_heim REAL, radar_nc60 REAL, plausi TEXT, ausreisser INTEGER, vertrauen INTEGER,
             analog INTEGER, hochgestuft INTEGER);
@@ -168,6 +169,8 @@ def archiviere(serien, idx_now, gewichte, station, entscheidung, pfad=None):
         if station and station.get("zeit") and station.get("temp") is not None:
             con.execute("INSERT OR REPLACE INTO messung VALUES (?,?,?,?,?)",
                         (_lokal(station["zeit"]), station.get("temp"), station.get("regen_60min"), station.get("boeen"), station.get("druck")))
+            if station.get("boeen_60min") is not None:
+                con.execute("INSERT OR REPLACE INTO boeen_std VALUES (?,?)", (_lokal(station["zeit"]), station["boeen_60min"]))
         e = entscheidung
         con.execute("INSERT OR REPLACE INTO entscheidung VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (datetime.now().strftime("%Y-%m-%dT%H:%M"), e.get("ampel"), (e.get("begr") or "")[:300], e.get("max_1h"), e.get("max_r3h"),
@@ -184,7 +187,7 @@ def aufraeumen(pfad=None):
     con = _con(pfad)
     try:
         grenze = (datetime.now() - timedelta(days=AUFBEWAHRUNG_TAGE)).strftime("%Y-%m-%dT%H:%M")
-        for tab, sp in (("prognose", "ziel"), ("messung", "zeit"), ("entscheidung", "zeit")):
+        for tab, sp in (("prognose", "ziel"), ("messung", "zeit"), ("boeen_std", "zeit"), ("entscheidung", "zeit")):
             con.execute(f"DELETE FROM {tab} WHERE {sp} < ?", (grenze,))
         con.commit()
     finally:
@@ -193,10 +196,11 @@ def aufraeumen(pfad=None):
 
 # ---------------------------------------------------------------- Modellgüte + Gewichte (Punkt 2)
 def _vergleich(con, von, bis, vorlauf_max):
-    """Prognose (Ziel-Stunde) gegen Stationsmessung zur vollen Stunde (Regen der Stunde davor = Open-Meteo-Konvention)."""
+    """Prognose (Ziel-Stunde) gegen Stationsmessung zur vollen Stunde (Regen der Stunde davor = Open-Meteo-Konvention).
+    Böen: Höchstwert der letzten 60 Minuten, denn auch die Vorhersage nennt den Stundenhöchstwert (bis v2.9.6: nur 10 Minuten)."""
     q = """SELECT p.ziel, p.vorlauf, p.icon_d2, p.ecmwf_ifs025, p.gfs_seamless, p.mix, p.temp, p.boeen, p.druck,
-                  m.regen_60, m.temp AS m_temp, m.boeen AS m_boeen, m.druck AS m_druck
-           FROM prognose p JOIN messung m ON m.zeit = p.ziel
+                  m.regen_60, m.temp AS m_temp, b.boeen AS m_boeen, m.druck AS m_druck
+           FROM prognose p JOIN messung m ON m.zeit = p.ziel LEFT JOIN boeen_std b ON b.zeit = p.ziel
            WHERE p.ziel >= ? AND p.ziel < ? AND p.vorlauf <= ?"""
     return pd.read_sql_query(q, con, params=(von, bis, vorlauf_max))
 

@@ -245,7 +245,7 @@ def _get_station():
     return {"name": src.get("station_name") or "Weihenstephan", "dwd_id": src.get("dwd_station_id"), "lat": src.get("lat"), "lon": src.get("lon"),
             "hoehe_m": src.get("height"), "abstand_km": round((src.get("distance") or 0) / 1000, 1), "zeit": w.get("timestamp"),
             "temp": f("temperature"), "taupunkt": f("dew_point"), "feuchte": f("relative_humidity", 0), "druck": f("pressure_msl"),
-            "wind": f("wind_speed_10"), "richtung": _wind_dir(float(richt)) if isinstance(richt, (int, float)) else None, "boeen": f("wind_gust_speed_10"),
+            "wind": f("wind_speed_10"), "richtung": _wind_dir(float(richt)) if isinstance(richt, (int, float)) else None, "boeen": f("wind_gust_speed_10"), "boeen_60min": f("wind_gust_speed_60"),
             "regen_10min": f("precipitation_10"), "regen_60min": f("precipitation_60"), "sonne_60min": f("sunshine_60", 0),
             "wolken": f("cloud_cover", 0), "sicht_km": f("visibility", 1, 1000.0), "wetter": w.get("condition")}
 
@@ -967,7 +967,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                 "gewichte": gew_jetzt, "gewichte_info": wg, "bericht": bericht,
                 "sparten_lernen": sp_lern, "pegel_vorschlag": sp_vorschl[0] if sp_vorschl else None, "pegel_vorschlaege": sp_vorschl}
     }
-    github_upload(cfg_entry, {k: v for k, v in status.items() if not k.startswith("_")})
+    upload = github_upload(cfg_entry, {k: v for k, v in status.items() if not k.startswith("_")})
     try:
         if arch_serien is not None and not lage_kuenstlich:
             waechter.archiviere(arch_serien, arch_idx, gew_jetzt, station,
@@ -983,6 +983,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         _LOGGER.error("Sparten-Archiv: %s", err)
     alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], rot_r3h, rot_boeen, daten_ok=daten_ok, radar_ok=radar_ok, vorwarnung=dwd_vorwarnung)
     helpers.melde_selbstkontrolle(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, funde)  # nach dem Alarm, sonst stört die Nachricht den Weckton
+    try: helpers.pruefe_webseite(cfg_entry, upload)
+    except Exception as err: _LOGGER.error("Webseiten-Prüfung: %s", err)
     _atomic_json_write("/config/.storage/unwetter_ki_heartbeat.json", {"last_run": time.time()})
     hb_url = (cfg_entry.get(CONF_HEARTBEAT_URL) or "").strip()
     if hb_url:

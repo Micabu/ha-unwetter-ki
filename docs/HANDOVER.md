@@ -141,7 +141,9 @@
 * Glatteis: überwiegend Schnee (Open-Meteo `snowfall`, ohne Wettercode für gefrierenden Regen) nur GELB. Glatteis-Text überdeckt eine gleichzeitige Flutwarnung nicht mehr. DWD-Glatteis bleibt auch ohne Wetterdaten ROT.
 * Radar-Ausfall während Flut/Hagel-ROT: Entwarnung frühestens nach 2 h.
 * `kopie/`: Startprogramm für den Parallelbetrieb auf dem Pi (`/config/waechter_kopie`), sendet nichts, liest den laufenden Wächter nur. Vergleich in `protokoll/vergleich.csv`, `--stand` und `--probe`. Ende: Paketdatei löschen, YAML neu laden.
-* Tests: `test_v300.py` (23), `test_kopie.py` (3), `test_selbstkontrolle.py` (25), gesamt 173.
+* Webseiten-Prüfung vom Pi aus (Michael 27.12.): `helpers.pruefe_webseite` liest nach jedem Lauf die öffentliche status.json. Älter als 45 min oder nicht ladbar, und das seit 20 min: Nachricht nur an `ha_notify_service` mit Grund (`github_upload` gibt ihn jetzt zurück), alle 6 h, danach „wieder aktuell“. Sind GitHub und Webseite beide unerreichbar, fehlt das eigene Internet, das meldet healthchecks.io. In der Test-Kopie ohne Wirkung (kein Upload).
+* Böen-Lernen (Michael 27.12.): Open-Meteo nennt den Höchstwert der Stunde, verglichen wurde bisher die 10-Minuten-Böe. Neue Tabelle `boeen_std` mit `wind_gust_speed_60`, alte Werte zählen nicht mehr. Tabelle `messung` ist unverändert, damit der Rückweg auf v2.9.6 geht.
+* Tests: `test_v300.py` (23), `test_kopie.py` (3), `test_selbstkontrolle.py` (25), `test_webseite.py` (10), gesamt 185.
 
 ## v2.9.7 (vorbereitet 26.12.2026, NICHT eingespielt) – Alarm-Sicherheit
 * Entwarnung: erst nach 3 ruhigen Läufen (20 min) und nur, wenn mindestens 5 Punkte vollständige Daten haben. Vorher löste ein Datenausfall während ROT eine ENTWARNUNG aus. Im Testmodus weiter sofort.

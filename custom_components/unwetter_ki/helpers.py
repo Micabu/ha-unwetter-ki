@@ -70,8 +70,9 @@ def sende_telegram(cfg, text, reply_markup=None, leise=False):
         return False
 
 def github_upload(cfg_entry, status):
+    """Gibt "" (hochgeladen), None (kein Zugang eingetragen) oder den Grund des Fehlers zurück."""
     repo, token = cfg_entry.get(CONF_GITHUB_REPO), cfg_entry.get(CONF_GITHUB_TOKEN)
-    if not (repo and token): return
+    if not (repo and token): return None
     try:
         api = "https://api." + "github." + f"com/repos/{repo}/contents/status.json"
         hdr = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
@@ -79,8 +80,12 @@ def github_upload(cfg_entry, status):
         payload = {"message": "KI Update", "content": base64.b64encode(json.dumps(status, ensure_ascii=False, indent=2).encode("utf-8")).decode("utf-8")}
         if sha: payload["sha"] = sha
         requests.put(api, headers=hdr, json=payload, timeout=10).raise_for_status()
+        return ""
     except Exception as err:
         _LOGGER.error(f"GitHub Upload Fehler: {err}")
+        code = getattr(getattr(err, "response", None), "status_code", None)
+        if code in (401, 403, 404): return f"GitHub lehnt den Zugang ab (Fehler {code}), bitte das Zugangs-Token prüfen"
+        return f"GitHub meldet Fehler {code}" if code else "GitHub ist nicht erreichbar"
 
 # v2.9.3 (Testplan T13/M11): Der Weg über http://supervisor/core/api wurde von HA abgelehnt (ohne Fehlermeldung),
 # der HA-App-Alarm kam nie an. Jetzt direkt über den HA-Dienst-Aufruf; Fehler landen im Log.
@@ -123,6 +128,46 @@ def melde_selbstkontrolle(cfg, ampel, funde):
     _ha_nachricht(cfg, f"🔎 Bitte prüfen: Ampel {ampel.replace('GRUEN', 'GRÜN')}", "\n".join(f["text"] for f in neu),
                   {"channel": "unwetter_pruefung", "push": {"sound": "default" if ton else "none", "interruption-level": "active"}})
     _atomic_json_write(sf, {**{k: v for k, v in st.items() if now - v < SELBSTKONTROLLE_WIEDERHOLUNG_SEK}, **{f"{ampel}|{f['check']}": now for f in neu}})
+
+WEB_ALT_MIN, WEB_WARTEN_SEK, WEB_PAUSE_SEK = 45, 20 * 60, 6 * 3600
+
+def _webseite_adresse(repo):
+    konto, name = repo.strip().split("/", 1)
+    basis = f"https://{konto.lower()}." + "github.io/"
+    return basis if name.lower() == f"{konto.lower()}.github.io" else f"{basis}{name}/"
+
+def pruefe_webseite(cfg, upload):
+    """Zeigt die öffentliche Webseite frische Daten? Meldet NUR an Michael (HA-App), wenn sie 45 Minuten veraltet ist, dann alle 6 h.
+    Den Ausfall von Pi oder Internet meldet healthchecks.io, dann käme diese Nachricht ohnehin nicht hinaus."""
+    if upload is None: return
+    sf, now = "/config/.storage/unwetter_ki_webseite.json", time.time()
+    try: st = json.load(open(sf))
+    except Exception: st = {}
+    erreicht, stand = False, None
+    try:
+        r = requests.get(f"{_webseite_adresse(cfg[CONF_GITHUB_REPO])}status.json?t={int(now)}", timeout=10)
+        erreicht = True
+        r.raise_for_status()
+        stand = datetime.fromisoformat(r.json()["timestamp_iso"]).timestamp()
+    except Exception as err:
+        _LOGGER.warning("Webseiten-Prüfung: %s", err)
+    if not erreicht and upload == "GitHub ist nicht erreichbar": return
+    if stand is not None and now - stand < WEB_ALT_MIN * 60:
+        if st.get("gemeldet"):
+            _ha_nachricht(cfg, "✅ Webseite wieder aktuell", "Die Webseite zeigt wieder frische Daten.",
+                          {"channel": "unwetter_pruefung", "push": {"sound": "none", "interruption-level": "active"}})
+        if st: _atomic_json_write(sf, {})
+        return
+    # Nach einem Stromausfall ist die Seite beim ersten Lauf noch alt: erst zählen, wenn der Wächter selbst durchgehend läuft
+    if now - st.get("zuletzt", 0) > 1800: st = {"seit": now, "gemeldet": st.get("gemeldet", 0)}
+    st["zuletzt"] = now
+    if now - st["seit"] >= WEB_WARTEN_SEK and now - st.get("gemeldet", 0) >= WEB_PAUSE_SEK:
+        grund = upload or ("Das Hochladen klappt, aber GitHub veröffentlicht die Seite nicht" if stand is not None else "Das Hochladen klappt, aber die Webseite lädt nicht")
+        alter = f"Sie zeigt den Stand von {datetime.fromtimestamp(stand):%d.%m. %H:%M} Uhr. " if stand is not None else ""
+        _ha_nachricht(cfg, "🌐 Webseite veraltet", f"{alter}Grund: {grund}. Der Wächter und die Alarme laufen weiter.",
+                      {"channel": "unwetter_pruefung", "push": {"sound": "default", "interruption-level": "active"}})
+        st["gemeldet"] = now
+    _atomic_json_write(sf, st)
 
 BARK_MAX = 10  # der öffentliche Bark-Server nimmt höchstens 10 Geräte je Anfrage
 BARK_URL, NTFY_URL = "https://api." + "day.app/push", "https://" + "ntfy.sh/"

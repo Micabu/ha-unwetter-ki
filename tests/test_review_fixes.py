@@ -125,7 +125,7 @@ def ensemble(nass=0):
 def station():
     return {"weather": {"source_id": 7, "timestamp": "2026-12-16T15:00:00+00:00", "temperature": 4.2, "dew_point": 2.0,
                         "relative_humidity": 86, "pressure_msl": 1024.1, "wind_speed_10": 7.0, "wind_direction_10": 90,
-                        "wind_gust_speed_10": 14.0, "precipitation_10": 0.0, "precipitation_60": 0.1, "sunshine_60": 0,
+                        "wind_gust_speed_10": 14.0, "wind_gust_speed_60": 31.0, "precipitation_10": 0.0, "precipitation_60": 0.1, "sunshine_60": 0,
                         "cloud_cover": 100, "visibility": 12000, "condition": "dry"},
             "sources": [{"id": 7, "station_name": "Weihenstephan", "dwd_station_id": "05404", "lat": 48.40, "lon": 11.69, "distance": 300}]}
 

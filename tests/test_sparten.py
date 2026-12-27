@@ -16,7 +16,8 @@ def fuelle_temp(con, diff_nacht=-2.0, diff_tag=0.5, boeen=(40.0, 52.0), tage=5):
         z = (BIS - timedelta(hours=h + 1)).strftime("%Y-%m-%dT%H:00")
         nacht = int(z[11:13]) >= 18 or int(z[11:13]) < 8
         con.execute("INSERT OR REPLACE INTO prognose VALUES (?,?,?,?,?,?,?,?,?,?)", ("L" + z, z, 3, 0, 0, 0, 0, 2.0, boeen[0], 1010))
-        con.execute("INSERT OR REPLACE INTO messung VALUES (?,?,?,?,?)", (z, 2.0 + (diff_nacht if nacht else diff_tag), 0.0, boeen[1], 1010))
+        con.execute("INSERT OR REPLACE INTO messung VALUES (?,?,?,?,?)", (z, 2.0 + (diff_nacht if nacht else diff_tag), 0.0, boeen[0] / 2, 1010))  # 10-Minuten-Wert, zählt beim Lernen nicht
+        con.execute("INSERT OR REPLACE INTO boeen_std VALUES (?,?)", (z, boeen[1]))
     con.commit()
 
 
@@ -29,6 +30,21 @@ class TestKorrektur(Basis):
         self.assertEqual(k["temp_nacht"], -2.0)
         self.assertEqual(k["temp_tag"], 0.5)
         self.assertEqual(k["boeen_faktor"], 1.3)  # 52/40 -> auf Obergrenze 1,3 begrenzt
+
+    def test_alte_10_minuten_boeen_zaehlen_nicht(self):
+        con = sparten._con()
+        fuelle_temp(con); con.execute("DELETE FROM boeen_std"); con.commit()
+        k = sparten.temp_boeen_korrektur(con, BIS)
+        con.close()
+        self.assertEqual((k["n_boeen"], k["boeen_faktor"], k["temp_nacht"]), (0, 1.0, -2.0))
+
+    def test_stundenhoechstwert_wird_archiviert(self):
+        with mock.patch("requests.get", side_effect=make_get(st=True)):
+            uk._berechne_ki_daten(CFG_ENTRY, self.settings())
+        con = waechter._con()
+        self.assertEqual((con.execute("SELECT boeen FROM messung").fetchone()[0], con.execute("SELECT boeen FROM boeen_std").fetchone()[0]), (14.0, 31.0))
+        # v2.9.6 schreibt weiter in dieselbe Datenbank: Rückweg bleibt offen
+        con.execute("INSERT OR REPLACE INTO messung VALUES (?,?,?,?,?)", ("x", 1, 1, 1, 1)); con.close()
 
     def test_korrektur_nur_vorsichtiger(self):
         k = {"temp_nacht": -2.0, "temp_tag": -1.0, "boeen_faktor": 0.8}
