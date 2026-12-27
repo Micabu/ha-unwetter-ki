@@ -323,7 +323,7 @@ def verarbeite_nachricht(cfg, msg):
 
 # --- Fragen nach dem Probealarm: gehört -> wie oft -> stumm -> Handy-Modell, alles in einer Nachricht, jede Antwort freiwillig ---
 
-ANTWORT = re.compile(r"(?:hoer_(?:ja|nein)|oft_(?:1|5|mehr)|stumm_(?:ja|nein)|handy_nein)_[0-9]{1,6}")
+ANTWORT = re.compile(r"(?:hoer_(?:ja|nein)|oft_(?:1|5|mehr)|stumm_(?:ja|nein|ruhe)|handy_nein)_[0-9]{1,6}")
 OFT = {"1": "nur 1x", "5": "bis 5x", "mehr": "öfter"}
 FELD = {"hoer": "gehoert", "oft": "oft", "stumm": "stumm"}
 
@@ -380,7 +380,7 @@ def verarbeite_antwort(person, data):
     if (frage, wort) == ("hoer", "ja"):
         return "Wie oft hat es geklingelt?", _knoepfe(nr, ("1x", "oft_1"), ("bis 5x", "oft_5"), ("öfter", "oft_mehr"))
     if frage in ("hoer", "oft"):
-        return "War das Handy stummgeschaltet oder auf „Nicht stören“ gestellt?", _knoepfe(nr, ("🔕 Ja", "stumm_ja"), ("🔔 Nein", "stumm_nein"))
+        return "Wie war das Handy beim Probealarm eingestellt?", _knoepfe(nr, ("🔕 Stumm", "stumm_ja"), ("🌙 Nicht stören", "stumm_ruhe"), ("🔔 Normal", "stumm_nein"))
     if "frage" in g:
         return "Letzte Frage, freiwillig: Welches Handy haben Sie? Schreiben Sie es einfach hier in den Chat, zum Beispiel: Samsung Galaxy A54", _knoepfe(nr, ("Überspringen", "handy_nein"))
     return _abschluss(g), None

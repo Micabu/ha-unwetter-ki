@@ -55,13 +55,13 @@ views:
               {% macro zeit(x) %}{{ as_datetime(x.zeit).strftime('%d.%m. %H:%M') }}{% endmacro %}
               {% macro erg(x) %}{% if not x %}–{% elif x.erg == 'ok' %}✅ {{ zeit(x) }}{% elif x.erg == 'schluessel' %}❌ App gelöscht? {{ zeit(x) }}{% else %}⚠️ Störung {{ zeit(x) }}{% endif %}{% endmacro %}
               {% if liste %}
-              {% set st = liste | selectattr('stumm', 'eq', 'ja') | list %}
+              {% set st = liste | selectattr('stumm', 'in', ['ja', 'ruhe']) | list %}
               {% if st %}Stumm oder auf „Nicht stören“ getestet: **{{ st | selectattr('gehoert', 'eq', 'ja') | list | count }} von {{ st | count }}** Handys haben trotzdem geklingelt.{% endif %}
 
-              | Nr. | Name | Handy | Dabei seit | Probealarm | Gehört? | Stumm? | Letzter echter Alarm |
+              | Nr. | Name | Handy | Dabei seit | Probealarm | Gehört? | Eingestellt auf | Letzter echter Alarm |
               |:--|:--|:--|:--|:--|:--|:--|:--|
               {% for g in liste -%}
-              | {{ g.nr }} | {{ '🆕 ' if g.neu }}**{{ g.name | escape | replace('|', '/') }}** | {{ (g.modell | escape | replace('|', '/')) or g.handy | replace('-Handy', '') }} | {{ g.seit[:10] }} ({{ 'heute' if g.tage == 0 else 'gestern' if g.tage == 1 else g.tage ~ ' Tage' }}) | {{ erg(g.probe) }} | {{ {'ja': '⚠️ ' if g.problem == 'nur kurz' else '✅ ', 'nein': '❌ nein'}.get(g.gehoert, 'offen') }}{{ (g.oft or 'ja') if g.gehoert == 'ja' }} | {{ {'ja': '🔕 ja', 'nein': 'nein'}.get(g.stumm, '–') }} | {{ erg(g.alarm) }} |
+              | {{ g.nr }} | {{ '🆕 ' if g.neu }}**{{ g.name | escape | replace('|', '/') }}** | {{ (g.modell | escape | replace('|', '/')) or g.handy | replace('-Handy', '') }} | {{ g.seit[:10] }} ({{ 'heute' if g.tage == 0 else 'gestern' if g.tage == 1 else g.tage ~ ' Tage' }}) | {{ erg(g.probe) }} | {{ {'ja': '⚠️ ' if g.problem == 'nur kurz' else '✅ ', 'nein': '❌ nein'}.get(g.gehoert, 'offen') }}{{ (g.oft or 'ja') if g.gehoert == 'ja' }} | {{ {'ja': '🔕 stumm', 'ruhe': '🌙 Nicht stören', 'nein': '🔔 normal'}.get(g.stumm, '–') }} | {{ erg(g.alarm) }} |
               {% endfor %}
               {% else %}
               Noch niemand angemeldet.

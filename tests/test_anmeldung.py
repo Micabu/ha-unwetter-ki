@@ -146,14 +146,14 @@ class TestAnmeldung(V297):
         antwort = self.bot(f"/start i_{KEY}")[0]; self.assertEqual(len(antwort), 2); self.assertIn("laut geklingelt", antwort[1])
         self.assertEqual(len(self.bot("hallo")[0]), 1)
         self.knopf("hoer_nein_1", person=6); self.assertIsNone(self.geraet(1)["gehoert"])   # fremdes Handy
-        rufe = self.knopf("hoer_nein_1"); self.assertEqual((self.geraet(1)["gehoert"], self.geraet(1)["problem"]), ("nein", "nicht gehört")); self.assertIn("Nicht stören", self.naechste(rufe)["text"]); self.knopf("stumm_ja_1"); self.assertIn("Kritische Hinweise", self.naechste(self.knopf("handy_nein_1"))["text"])
+        rufe = self.knopf("hoer_nein_1"); self.assertEqual((self.geraet(1)["gehoert"], self.geraet(1)["problem"]), ("nein", "nicht gehört")); self.assertEqual([k["text"][2:] for k in self.naechste(rufe)["reply_markup"]["inline_keyboard"][0]], ["Stumm", "Nicht stören", "Normal"]); self.knopf("stumm_ruhe_1"); self.assertEqual(self.geraet(1)["stumm"], "ruhe"); self.assertIn("Kritische Hinweise", self.naechste(self.knopf("handy_nein_1"))["text"])
 
     def naechste(self, rufe): return next(j for u, j in rufe if u.endswith("editMessageText"))
 
     def test_fragen_nach_dem_probealarm(self):
         frage = self.bot(f"/start a_{KANAL}")[0][1]; self.assertIn("Wofür?", frage); self.assertIn("freiwillig", frage)
         r = self.naechste(self.knopf("hoer_ja_1")); self.assertIn("Wie oft", r["text"]); self.assertEqual([k["callback_data"] for k in r["reply_markup"]["inline_keyboard"][0]], ["oft_1_1", "oft_5_1", "oft_mehr_1"])
-        self.assertIn("stumm", self.naechste(self.knopf("oft_mehr_1"))["text"]); r = self.naechste(self.knopf("stumm_ja_1")); self.assertIn("Welches Handy", r["text"])
+        self.assertIn("eingestellt", self.naechste(self.knopf("oft_mehr_1"))["text"]); r = self.naechste(self.knopf("stumm_ja_1")); self.assertIn("Welches Handy", r["text"])
         self.assertIn("funktioniert", self.bot("Samsung  Galaxy\nA54")[0][0]); g = self.geraet(1)
         self.assertEqual((g["gehoert"], g["oft"], g["stumm"], g["modell"], g["problem"]), ("ja", "öfter", "ja", "Samsung Galaxy A54", ""))
         self.assertIn("anmelden/", self.bot("Samsung")[0][0])   # nur einmal gefragt, danach wieder normale Antwort
