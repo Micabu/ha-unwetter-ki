@@ -345,6 +345,70 @@ def bewerte_lauf(ampel, plausi_stufe, radar_ok, station_ok, modelle_3h, schwelle
     return {"vertrauen_pct": v, "gruende": gruende or ["Alle Quellen da und einig"], "zeugnis": zeugnis}
 
 
+# ---------------------------------------------------------------- Selbstkontrolle jeder Entscheidung (v3.0.0)
+AMTLICH_AKUT = ("REGEN", "GEWITTER", "HAGEL", "STURM", "ORKAN", "GLATTEIS", "TAUWETTER")
+FLATTERN_AB, ROT_DAUER_H = 4, 12
+
+
+def letzte_ampeln(stunden=ROT_DAUER_H + 1, pfad=None):
+    """Ampeln der letzten Stunden aus dem Archiv, älteste zuerst: [(Zeit, Ampel)]."""
+    con = _con(pfad)
+    try:
+        ab = (datetime.now() - timedelta(hours=stunden)).strftime("%Y-%m-%dT%H:%M")
+        return [(datetime.strptime(z, "%Y-%m-%dT%H:%M"), a) for z, a in con.execute("SELECT zeit, ampel FROM entscheidung WHERE zeit >= ? ORDER BY zeit", (ab,))]
+    finally:
+        con.close()
+
+
+def pruefe_entscheidung(ampel, orte, radar, nc60, messung, cape, dwd, s, boeen_faktor, boden_extrem, glatt_eigen, gelb_gruende, verlauf):
+    """Rechnet jede Ampel unabhängig aus den Einzelwerten nach und meldet Widersprüche. Senkt oder hebt die Ampel nie.
+    Anlass 27.12.2026: ROT "Schwere Böen bis 29 km/h (Schwelle 82)" fiel niemandem auf, weil nur die Daten geprüft wurden."""
+    funde = []
+    melde = lambda check, stufe, text: funde.append({"check": check, "stufe": stufe, "text": text})
+    z = lambda x: f"{x:.1f}".rstrip("0").rstrip(".").replace(".", ",")
+    nah = [v for k, v in orte.items() if not k.startswith("Fern")] or list(orte.values())
+    hoch = lambda feld, menge: max((float(v.get(feld) or 0) for v in menge), default=0.0)
+    regen_1h = max(hoch("regen_1h_mm", nah), messung[1], nc60 if max(radar.values(), default=0) >= 5 else 0)
+    regen_3h, regen_24h, boeen = hoch("regen_3h_mm", nah), hoch("regen_24h_mm", nah), max(round(hoch("boeen_kmh", nah) * max(1.0, boeen_faktor), 1), messung[0])
+    risiko, boden = hoch("regen_risiko_prozent", nah), hoch("bodensaettigung_prozent", orte.values())
+    zahlen = [regen_1h, regen_3h, regen_24h, boeen, risiko, boden, cape] + [s[k] for k in ("regen_1h_alarm", "regen_alarm", "sturm_alarm", "sturm_hinweis", "regen_hinweis", "boden_schwelle")]
+    if not all(np.isfinite(float(x)) for x in zahlen):
+        melde("Rechenwerte", "ROT", "Ein Wert ist keine gültige Zahl, die Ampel ist nicht verlässlich")
+        return funde
+    g1, g3 = (min(s["regen_1h_alarm"], 12.0), min(s["regen_alarm"], 18.0)) if boden_extrem else (s["regen_1h_alarm"], s["regen_alarm"])
+    if s["sturm_hinweis"] >= s["sturm_alarm"] or s["regen_hinweis"] >= s["regen_alarm"]:
+        melde("Schwellen", "GELB", "Einstellung prüfen: Eine Hinweis-Schwelle liegt über der Alarm-Schwelle")
+    eigene = [txt for an, txt in (
+        (regen_1h >= g1, f"Regen {z(regen_1h)} mm/h (Grenze {z(g1)})"), (regen_3h >= g3, f"Regen {z(regen_3h)} mm in 3 h (Grenze {z(g3)})"),
+        (boden >= s["boden_schwelle"] and regen_24h >= s.get("dauerregen_alarm", 45.0), f"Dauerregen {z(regen_24h)} mm in 24 h"),
+        (boeen >= s["sturm_alarm"], f"Böen {z(boeen)} km/h (Grenze {z(s['sturm_alarm'])})"),
+        (cape >= 1500 and (regen_3h >= 3 or regen_1h >= 2), "Gewitterenergie und Regen"),
+        (risiko >= 80 and (regen_3h >= 8 or regen_1h >= 5), f"KI-Risiko {z(risiko)} %"), (glatt_eigen == "ROT", "Glatteis")) if an]
+    akut = [x for x in dwd if not x.get("spaeter")]
+    werte = f"Eigene Werte: Böen {z(boeen)} km/h (Grenze {z(s['sturm_alarm'])}), Regen {z(regen_1h)} mm/h (Grenze {z(g1)})"
+    if ampel == "ROT" and not eigene:
+        if akut: melde("Entscheidung", "GELB", f"ROT nur wegen der DWD-Warnung „{akut[0]['headline']}“. {werte}. Bitte prüfen")
+        else: melde("Entscheidung", "ROT", f"ROT ohne erkennbaren Grund. {werte}. Bitte prüfen")
+    elif ampel != "ROT" and eigene:
+        melde("Entscheidung", "ROT", f"Alarm fehlt: {', '.join(eigene)}, die Ampel steht aber nicht auf ROT. Bitte prüfen")
+    elif ampel == "GRUEN" and (gelb_gruende or dwd):
+        melde("Entscheidung", "GELB", f"Ampel GRÜN, obwohl etwas dagegen spricht: {', '.join(gelb_gruende) or dwd[0]['headline']}")
+    elif ampel == "GELB" and not gelb_gruende:
+        melde("Entscheidung", "GELB", f"GELB ohne erkennbaren Grund. {werte}")
+    amtlich = next((x for x in akut if x.get("unwetter") and any(w in (x["event"] + x["headline"]).upper() for w in AMTLICH_AKUT)), None)
+    if amtlich and ampel != "ROT":
+        melde("Amtliches Unwetter", "GELB", f"Der DWD stuft die Lage als Unwetter ein („{amtlich['headline']}“), der Wächter nicht. {werte}. Bitte prüfen")
+    jetzt = datetime.now()
+    kurz = [a for t, a in verlauf if t >= jetzt - timedelta(hours=3)] + [ampel]
+    wechsel = sum(a != b for a, b in zip(kurz, kurz[1:]))
+    if wechsel >= FLATTERN_AB:
+        melde("Wechsel", "GELB", f"Die Ampel hat in 3 Stunden {wechsel}-mal gewechselt")
+    lang = [(t, a) for t, a in verlauf if t >= jetzt - timedelta(hours=ROT_DAUER_H, minutes=15)]
+    if ampel == "ROT" and lang and all(a == "ROT" for _, a in lang) and lang[0][0] <= jetzt - timedelta(hours=ROT_DAUER_H - 0.5):
+        melde("Dauer", "GELB", f"ROT seit über {ROT_DAUER_H - 1} Stunden. Bitte prüfen, ob das noch stimmt")
+    return funde
+
+
 # ---------------------------------------------------------------- Täglicher Prüfbericht (Wächter-KI)
 STUFE_RANG = {"GRUEN": 0, "GELB": 1, "ORANGE": 2, "ROT": 3}
 

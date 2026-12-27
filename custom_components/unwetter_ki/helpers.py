@@ -90,7 +90,7 @@ def setze_hass(hass):
     global _HASS
     _HASS = hass
 
-def sende_ha_wecker(cfg, titel, text, leise=False):
+def _ha_nachricht(cfg, titel, text, data):
     srv = (cfg.get(CONF_HA_NOTIFY) or "").strip()
     if not srv:
         return
@@ -99,13 +99,30 @@ def sende_ha_wecker(cfg, titel, text, leise=False):
         return
     if cfg.get("_testmodus"): titel = "🧪 TEST: " + titel
     dom, svc = srv.split(".", 1) if "." in srv else ("notify", srv)
-    payload = {"title": titel, "message": text, "data": {"ttl": 0, "priority": "high", "channel": "alarm_stream", "push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}}}}
-    if leise:
-        payload["data"] = {"channel": "unwetter_leise", "importance": "low", "push": {"sound": "none", "interruption-level": "passive"}}
     try:
-        asyncio.run_coroutine_threadsafe(_HASS.services.async_call(dom, svc, payload, blocking=True), _HASS.loop).result(timeout=15)
+        asyncio.run_coroutine_threadsafe(_HASS.services.async_call(dom, svc, {"title": titel, "message": text, "data": data}, blocking=True), _HASS.loop).result(timeout=15)
     except Exception as err:
         _LOGGER.error(f"HA-App Wecker Fehler ({srv}): {err}")
+
+def sende_ha_wecker(cfg, titel, text, leise=False):
+    _ha_nachricht(cfg, titel, text, {"channel": "unwetter_leise", "importance": "low", "push": {"sound": "none", "interruption-level": "passive"}} if leise else
+                  {"ttl": 0, "priority": "high", "channel": "alarm_stream", "push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}}})
+
+SELBSTKONTROLLE_WIEDERHOLUNG_SEK = 6 * 3600
+
+def melde_selbstkontrolle(cfg, ampel, funde):
+    """Auffällige Entscheidungen NUR an Michael (HA-App), nie an die Gruppe. Ändert am Alarm nichts. Jeder Befund einmal, nach 6 h erneut.
+    Ton nur, wenn ein Alarm fehlt: Beim Alarm selbst würde er den Weckton am iPhone abbrechen."""
+    sf = "/config/.storage/unwetter_ki_selbstkontrolle.json"
+    try: st = json.load(open(sf))
+    except Exception: st = {}
+    now = time.time()
+    neu = [f for f in funde if now - st.get(f"{ampel}|{f['check']}", 0) >= SELBSTKONTROLLE_WIEDERHOLUNG_SEK]
+    if not neu: return
+    ton = ampel != "ROT" and any(f["stufe"] == "ROT" for f in neu)
+    _ha_nachricht(cfg, f"🔎 Bitte prüfen: Ampel {ampel.replace('GRUEN', 'GRÜN')}", "\n".join(f["text"] for f in neu),
+                  {"channel": "unwetter_pruefung", "push": {"sound": "default" if ton else "none", "interruption-level": "active"}})
+    _atomic_json_write(sf, {**{k: v for k, v in st.items() if now - v < SELBSTKONTROLLE_WIEDERHOLUNG_SEK}, **{f"{ampel}|{f['check']}": now for f in neu}})
 
 BARK_MAX = 10  # der öffentliche Bark-Server nimmt höchstens 10 Geräte je Anfrage
 BARK_URL, NTFY_URL = "https://api." + "day.app/push", "https://" + "ntfy.sh/"
@@ -195,7 +212,9 @@ REGEN_ESKALATION_SEK = 1500  # deutlich mehr Regen: frühestens nach 25 min erne
 
 HINWEIS = "Automatische private Vorhersage, Fehlwarnungen sind möglich. Bitte auch die amtlichen Warnungen beachten (DWD, NINA)."
 
-def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True):
+RADAR_AUSFALL_SEK = 2 * 3600
+
+def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, radar_ok=True):
     """daten_ok=False (Wetterdienste ausgefallen/Ersatzbetrieb): ein laufender Alarm wird NICHT entwarnt (v2.9.7)."""
     # v2.9.1: Testmodus hat einen eigenen Alarm-Zustand -> nach dem Test keine Entwarnung an die Gruppe
     st_f = "/config/.storage/unwetter_ki_alarm" + ("_test" if cfg.get("_testmodus") else "") + ".json"
@@ -214,6 +233,9 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True):
     elif ampel != "ORANGE" and st.get("orange"):
         st["orange"] = False
         _atomic_json_write(st_f, st)
+    # v3.0.0: Flut und Hagel sieht oft nur das Radar. Fehlt es, ist "kein Regen" keine Entwarnung (höchstens 2 h, dann zählen die Modelle)
+    if radar_ok or ampel == "ROT": st.pop("radar_weg", None)
+    elif st.get("active") and st.get("typ") in ("FLUT", "HAGEL") and now - st.setdefault("radar_weg", now) < RADAR_AUSFALL_SEK: daten_ok = False
     if ampel == "ROT":
         if "ruhig_seit" in st or "ohne_daten" in st:
             for k in ("ruhig_seit", "ohne_daten"): st.pop(k, None)
@@ -254,7 +276,7 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True):
     elif st.get("active") and not cfg.get("_testmodus") and now - st.setdefault("ruhig_seit", now) < ENTWARNUNG_NACH_SEK:
         _atomic_json_write(st_f, st)  # erst nach 3 ruhigen Läufen entwarnen, sonst Alarm/Entwarnung im Wechsel
     elif st.get("active"):
-        for k in ("ruhig_seit", "ohne_daten", "offen"): st.pop(k, None)
+        for k in ("ruhig_seit", "ohne_daten", "offen", "radar_weg"): st.pop(k, None)
         sende_telegram(cfg, f"✅ <b>ENTWARNUNG:</b> Akute Unwettergefahr ist vorüber.")
         sende_weckruf(cfg, "✅ Entwarnung", "Akute Unwettergefahr ist vorüber.", leise=True)
         st.update({"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""})

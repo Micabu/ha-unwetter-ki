@@ -184,6 +184,8 @@ def lauf():
         except Exception as err:
             zeile(os.path.join(PROTOKOLL, "fehler.csv"), ["zeit", "fehler"], [zeit, f"Tagesjob: {err!r}"])
         st = uk._berechne_ki_daten(eintrag(), s)
+        for x in st.get("selbstkontrolle", []):
+            zeile(NACHRICHTEN, ["zeit", "nachricht (nicht gesendet)"], [zeit, f"[Selbstkontrolle, nur an dich] Ampel {st['ampel']}: {x['text']}"])
         lz, la, l1, l3, lb, lr = live_entscheidung()
         sp, orte = st["spitzenwerte_trichter"], st["trichter_vergleich"].values()
         zeile(VERGLEICH, SPALTEN, [zeit, lz.replace("T", " "), la, st["ampel"], "" if not la else ("ja" if la == st["ampel"] else "NEIN"),
