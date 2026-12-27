@@ -351,10 +351,12 @@ def frage_nach(cfg, nummern):
 
 
 def _abschluss(g):
+    tipp = {"i": "Bitte prüfen Sie am iPhone Einstellungen, Mitteilungen, Bark: „Kritische Hinweise“ muss an sein.",
+            "a": "Bitte prüfen Sie zwei Dinge: 1. In ntfy unter Einstellungen muss „Bei höchster Priorität dauerhaft alarmieren“ an sein. 2. Die Wecker-Lautstärke am Handy muss laut sein."}[g["art"]]
     if g.get("gehoert") == "nein":
-        return f"❌ Danke. Damit der Alarm Sie weckt, prüfen Sie bitte die Einstellungen auf der Seite und schreiben Sie danach Test:\n{SEITE}"
+        return f"❌ Danke, so würde der Alarm Sie nicht wecken. {tipp}\nDanach hier Test schreiben. Genaue Anleitung:\n{SEITE}"
     if g.get("oft") == "1":
-        return f"⚠️ Danke. Einmal Klingeln weckt nachts kaum jemanden. Bitte prüfen Sie die Einstellungen für den Dauerton auf der Seite und schreiben Sie danach Test:\n{SEITE}"
+        return f"⚠️ Danke. Einmal Klingeln weckt nachts kaum jemanden. {tipp}\nDanach hier Test schreiben. Genaue Anleitung:\n{SEITE}"
     return "✅ Danke, der Alarm funktioniert auf Ihrem Handy."
 
 
@@ -378,7 +380,7 @@ def verarbeite_antwort(person, data):
     if (frage, wort) == ("hoer", "ja"):
         return "Wie oft hat es geklingelt?", _knoepfe(nr, ("1x", "oft_1"), ("bis 5x", "oft_5"), ("öfter", "oft_mehr"))
     if frage in ("hoer", "oft"):
-        return "War Ihr Handy dabei stumm geschaltet?", _knoepfe(nr, ("🔕 Ja", "stumm_ja"), ("🔔 Nein", "stumm_nein"))
+        return "War das Handy stummgeschaltet oder auf „Nicht stören“ gestellt?", _knoepfe(nr, ("🔕 Ja", "stumm_ja"), ("🔔 Nein", "stumm_nein"))
     if "frage" in g:
         return "Letzte Frage, freiwillig: Welches Handy haben Sie? Schreiben Sie es einfach hier in den Chat, zum Beispiel: Samsung Galaxy A54", _knoepfe(nr, ("Überspringen", "handy_nein"))
     return _abschluss(g), None

@@ -56,7 +56,7 @@ views:
               {% macro erg(x) %}{% if not x %}–{% elif x.erg == 'ok' %}✅ {{ zeit(x) }}{% elif x.erg == 'schluessel' %}❌ App gelöscht? {{ zeit(x) }}{% else %}⚠️ Störung {{ zeit(x) }}{% endif %}{% endmacro %}
               {% if liste %}
               {% set st = liste | selectattr('stumm', 'eq', 'ja') | list %}
-              {% if st %}Stumm getestet: **{{ st | selectattr('gehoert', 'eq', 'ja') | list | count }} von {{ st | count }}** Handys haben trotzdem geklingelt.{% endif %}
+              {% if st %}Stumm oder auf „Nicht stören“ getestet: **{{ st | selectattr('gehoert', 'eq', 'ja') | list | count }} von {{ st | count }}** Handys haben trotzdem geklingelt.{% endif %}
 
               | Nr. | Name | Handy | Dabei seit | Probealarm | Gehört? | Stumm? | Letzter echter Alarm |
               |:--|:--|:--|:--|:--|:--|:--|:--|

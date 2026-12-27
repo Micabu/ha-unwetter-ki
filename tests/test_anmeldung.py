@@ -146,7 +146,7 @@ class TestAnmeldung(V297):
         antwort = self.bot(f"/start i_{KEY}")[0]; self.assertEqual(len(antwort), 2); self.assertIn("laut geklingelt", antwort[1])
         self.assertEqual(len(self.bot("hallo")[0]), 1)
         self.knopf("hoer_nein_1", person=6); self.assertIsNone(self.geraet(1)["gehoert"])   # fremdes Handy
-        rufe = self.knopf("hoer_nein_1"); self.assertEqual((self.geraet(1)["gehoert"], self.geraet(1)["problem"]), ("nein", "nicht gehört")); self.assertIn("stumm", self.naechste(rufe)["text"])
+        rufe = self.knopf("hoer_nein_1"); self.assertEqual((self.geraet(1)["gehoert"], self.geraet(1)["problem"]), ("nein", "nicht gehört")); self.assertIn("Nicht stören", self.naechste(rufe)["text"]); self.knopf("stumm_ja_1"); self.assertIn("Kritische Hinweise", self.naechste(self.knopf("handy_nein_1"))["text"])
 
     def naechste(self, rufe): return next(j for u, j in rufe if u.endswith("editMessageText"))
 
@@ -181,7 +181,7 @@ class TestAnmeldung(V297):
 
     def test_nur_einmal_geklingelt_und_ueberspringen(self):
         self.bot(f"/start a_{KANAL}"); self.knopf("hoer_ja_1"); self.knopf("oft_1_1"); self.assertEqual(self.geraet(1)["problem"], "nur kurz")
-        self.knopf("stumm_ja_1"); r = self.naechste(self.knopf("handy_nein_1")); self.assertIn("Dauerton", r["text"]); self.assertEqual(self.geraet(1)["modell"], "")
+        self.knopf("stumm_ja_1"); r = self.naechste(self.knopf("handy_nein_1")); self.assertIn("dauerhaft alarmieren", r["text"]); self.assertEqual(self.geraet(1)["modell"], "")
         self.knopf("stumm_ja_1"); self.assertEqual(self.knopf("oft_7_1"), [])
 
     def test_modell_frage_verfaellt_und_befehle_gehen_vor(self):
