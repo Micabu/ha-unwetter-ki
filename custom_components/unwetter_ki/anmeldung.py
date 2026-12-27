@@ -1,10 +1,11 @@
 """v3.0.0: Selbst-Anmeldung für den lauten Alarm (Bark = iPhone, ntfy = Android) über den Telegram-Bot.
 
 Die Seite anmelden/ öffnet t.me/<bot>?start=i_<Bark-Schlüssel> bzw. a_<ntfy-Kanal>. Der Bot trägt das Handy ein und schickt
-sofort einen Probealarm. Gespeichert werden nur Telegram-Kennung, Vorname, Handy-Art, Schlüssel und Datum, nur auf diesem Rechner.
+sofort einen Probealarm. Gespeichert werden nur Telegram-Kennung, Vorname, Handy-Art, Schlüssel, Datum, Zustellung und die
+freiwilligen Antworten zum Probealarm, nur auf diesem Rechner.
 Verwaltet wird alles in Home Assistant (Gerät „Alarm-Teilnehmer“, teilnehmer.py)."""
 import json, logging, os, re, threading, time
-from datetime import datetime
+from datetime import datetime, timedelta
 import requests
 from .const import CONF_TG_CHAT, CONF_TG_TOKEN, DATEN_DIR
 
@@ -139,7 +140,8 @@ def merke(ergebnisse, feld):
             for g in treffer:
                 g[feld] = {"zeit": _jetzt(), "erg": ergebnisse[g["code"]]}
                 if feld == "probe":
-                    g.pop("gehoert", None)
+                    for alt in ("gehoert", "oft", "stumm", "frage"):
+                        g.pop(alt, None)
             if treffer:
                 _speichere(d)
     except Exception as err:
@@ -177,8 +179,8 @@ def uebersicht():
             erg = [(g.get(f) or {}).get("erg") for f in ("alarm", "probe") if g.get(f)]
             liste.append({"nr": g.get("nr", 0), "name": g.get("name") or "ohne Namen", "handy": NAME[g["art"]], "seit": seit.strftime("%d.%m.%Y %H:%M"),
                           "tage": (heute.date() - seit.date()).days, "neu": (heute - seit).days < 7, "weg": "von Hand" if person.startswith("hand:") else "Telegram",
-                          "probe": g.get("probe"), "gehoert": g.get("gehoert"), "alarm": g.get("alarm"),
-                          "problem": "schluessel" if "schluessel" in erg else "nicht gehört" if g.get("gehoert") == "nein" else "stoerung" if "stoerung" in erg else ""})
+                          "probe": g.get("probe"), "gehoert": g.get("gehoert"), "oft": OFT.get(g.get("oft"), ""), "stumm": g.get("stumm"), "modell": g.get("modell", ""), "alarm": g.get("alarm"),
+                          "problem": "schluessel" if "schluessel" in erg else "nicht gehört" if g.get("gehoert") == "nein" else "nur kurz" if g.get("oft") == "1" else "stoerung" if "stoerung" in erg else ""})
     liste.sort(key=lambda g: -g["nr"])
     namen = {g["nr"]: g["name"] for g in liste}
     return {"liste": liste, "verlauf": [{**e, "name": namen.get(e["nr"], "")} for e in reversed(_verlauf()[-30:])], "offen": ist_offen(),
@@ -186,20 +188,24 @@ def uebersicht():
             "max_iphone": MAX["i"], "max_android": MAX["a"]}
 
 
-def probe_nr(nr):
+def probe_nr(nr, cfg=None):
     from .helpers import probealarm
     _, g = _finde(nr)
     if not g:
         return "Dieses Handy ist nicht mehr angemeldet."
     erg = probealarm(g["art"], g["code"])
     merke({g["code"]: erg}, "probe")
+    if cfg:
+        frage_nach(cfg, [nr])
     return f"Nummer {nr} ({g.get('name') or 'ohne Namen'}): {PROBE_TEXT[erg]}."
 
 
-def probe_alle():
+def probe_alle(cfg=None):
     from .helpers import PROBE_TEXTE, weckrufe
     erg = weckrufe(empfaenger("i"), empfaenger("a"), *PROBE_TEXTE)
     merke(erg, "probe")
+    if cfg:  # bei vielen Leuten dauert das: im Hintergrund, damit der Knopf gleich fertig ist
+        threading.Thread(target=frage_nach, args=(cfg, [g["nr"] for gs in _lade().values() for g in gs]), daemon=True).start()
     gut = sum(e == "ok" for e in erg.values())
     return f"Probealarm an {gut} von {len(erg)} Handys verschickt." if erg else "Es ist noch kein Handy angemeldet."
 
@@ -288,6 +294,8 @@ def _antwort(cfg, person, text, vorname=""):
         return {"ok": "🔔 Probealarm ist unterwegs.", "pause": "Bitte warten Sie eine Minute bis zum nächsten Probealarm.",
                 "schluessel": f"❌ Bark kennt Ihren Schlüssel nicht mehr. Schreiben Sie <b>Stopp</b> und melden Sie sich neu an:\n{SEITE}",
                 "stoerung": "Der Alarmdienst ist gerade gestört. Bitte versuchen Sie es später."}[_probe(person, geraete)]
+    if not text.startswith("/") and (danke := _modell(person, text)):
+        return danke
     return f"👋 Hier melden Sie sich für den lauten Unwetter-Alarm an:\n{SEITE}\n\n<b>Test</b> = Probealarm, <b>Stopp</b> = abmelden."
 
 
@@ -297,32 +305,92 @@ def verarbeite_nachricht(cfg, msg):
     chat = msg.get("chat") or {}
     if chat.get("type") != "private" or not msg.get("text"):
         return
-    vorher = None
+    vorher = _letzte_probe.get(str(chat["id"]))
     try:
-        vorher = [x.get("probe") for x in _lade().get(str(chat["id"]), [])]
         text = _antwort(cfg, str(chat["id"]), msg["text"], str(chat.get("first_name") or ""))
     except Exception as err:
         _LOGGER.error("Anmeldung fehlgeschlagen: %s", type(err).__name__)
         text = "Das hat gerade nicht geklappt. Bitte versuchen Sie es später noch einmal."
     ziel = {CONF_TG_TOKEN: cfg.get(CONF_TG_TOKEN), CONF_TG_CHAT: chat["id"]}
     sende_telegram(ziel, text)
-    # Nach einem Probealarm nachfragen, die Antwort steht dann im Dashboard
+    # Nach einem Probealarm nachfragen, die Antworten stehen dann im Dashboard
     try:
-        offen = [g for g in _lade().get(str(chat["id"]), []) if (g.get("probe") or {}).get("erg") == "ok" and "gehoert" not in g]
-        for g in offen if vorher != [x.get("probe") for x in _lade().get(str(chat["id"]), [])] else []:
-            sende_telegram(ziel, f"Hat Ihr {NAME[g['art']]} laut geklingelt?", {"inline_keyboard": [[{"text": "✅ Ja", "callback_data": f"hoer_ja_{g['nr']}"}, {"text": "❌ Nein", "callback_data": f"hoer_nein_{g['nr']}"}]]}, leise=True)
+        if vorher != _letzte_probe.get(str(chat["id"])):
+            frage_nach(cfg, [g["nr"] for g in _lade().get(str(chat["id"]), []) if "gehoert" not in g])
     except Exception as err:
         _LOGGER.error("Nachfrage zum Probealarm: %s", type(err).__name__)
 
 
+# --- Fragen nach dem Probealarm: gehört -> wie oft -> stumm -> Handy-Modell, alles in einer Nachricht, jede Antwort freiwillig ---
+
+ANTWORT = re.compile(r"(?:hoer_(?:ja|nein)|oft_(?:1|5|mehr)|stumm_(?:ja|nein)|handy_nein)_[0-9]{1,6}")
+OFT = {"1": "nur 1x", "5": "bis 5x", "mehr": "öfter"}
+FELD = {"hoer": "gehoert", "oft": "oft", "stumm": "stumm"}
+
+
+def _knoepfe(nr, *paare):
+    return {"inline_keyboard": [[{"text": t, "callback_data": f"{d}_{nr}"} for t, d in paare]]}
+
+
+def frage_nach(cfg, nummern):
+    """Erste Frage an alle, deren Probealarm rausging. Von Hand eingetragene Handys haben kein Telegram und werden nicht gefragt."""
+    from .helpers import sende_telegram
+    fehler = 0
+    for nr in nummern:
+        person, g = _finde(nr)
+        if not g or person.startswith("hand:") or (g.get("probe") or {}).get("erg") != "ok":
+            continue
+        ok = sende_telegram({CONF_TG_TOKEN: cfg.get(CONF_TG_TOKEN), CONF_TG_CHAT: person},
+            f"<b>Kurze Fragen zum Probealarm ({NAME[g['art']]})</b>\nWofür? Handys verhalten sich verschieden. Mit Ihren Antworten sehen wir, ob der Alarm Sie "
+            "wirklich weckt, und können bei Problemen helfen. Die Antworten sind freiwillig, nur der Betreiber sieht sie, und mit <b>Stopp</b> werden sie gelöscht.\n\n"
+            "Hat Ihr Handy laut geklingelt?", _knoepfe(nr, ("✅ Ja", "hoer_ja"), ("❌ Nein", "hoer_nein")), leise=True)
+        fehler = 0 if ok else fehler + 1
+        if fehler >= 3:
+            _LOGGER.error("Fragen zum Probealarm abgebrochen: Telegram nicht erreichbar")
+            return
+
+
+def _abschluss(g):
+    if g.get("gehoert") == "nein":
+        return f"❌ Danke. Damit der Alarm Sie weckt, prüfen Sie bitte die Einstellungen auf der Seite und schreiben Sie danach Test:\n{SEITE}"
+    if g.get("oft") == "1":
+        return f"⚠️ Danke. Einmal Klingeln weckt nachts kaum jemanden. Bitte prüfen Sie die Einstellungen für den Dauerton auf der Seite und schreiben Sie danach Test:\n{SEITE}"
+    return "✅ Danke, der Alarm funktioniert auf Ihrem Handy."
+
+
 def verarbeite_antwort(person, data):
-    """Knopf „Ja/Nein“ unter „Hat Ihr Handy laut geklingelt?“. Nur für das eigene Handy."""
-    _, wort, nr = data.split("_")
+    """Knopf unter den Fragen, nur für das eigene Handy. Gibt (nächster Text, nächste Knöpfe oder None) zurück."""
+    frage, wort, nr = data.split("_")
+    nr = int(nr)
     with _LOCK:
         d = _lade()
-        for g in d.get(str(person), []):
-            if g.get("nr") == int(nr):
-                g["gehoert"] = wort
-                _speichere(d)
-                return "✅ Danke, der Alarm funktioniert." if wort == "ja" else "❌ Bitte die Einstellungen auf der Anmeldeseite prüfen und Test schreiben."
-    return "Dieses Handy ist nicht mehr angemeldet."
+        g = next((g for g in d.get(str(person), []) if g.get("nr") == nr), None)
+        if not g:
+            return "Dieses Handy ist nicht mehr angemeldet.", None
+        if frage in FELD:
+            g[FELD[frage]] = wort
+        if (frage, wort) == ("hoer", "nein"):
+            g.pop("oft", None)
+        g.pop("frage", None)
+        if frage == "stumm" and not g.get("modell"):
+            g["frage"] = _jetzt()
+        _speichere(d)
+    if (frage, wort) == ("hoer", "ja"):
+        return "Wie oft hat es geklingelt?", _knoepfe(nr, ("1x", "oft_1"), ("bis 5x", "oft_5"), ("öfter", "oft_mehr"))
+    if frage in ("hoer", "oft"):
+        return "War Ihr Handy dabei stumm geschaltet?", _knoepfe(nr, ("🔕 Ja", "stumm_ja"), ("🔔 Nein", "stumm_nein"))
+    if "frage" in g:
+        return "Letzte Frage, freiwillig: Welches Handy haben Sie? Schreiben Sie es einfach hier in den Chat, zum Beispiel: Samsung Galaxy A54", _knoepfe(nr, ("Überspringen", "handy_nein"))
+    return _abschluss(g), None
+
+
+def _modell(person, text):
+    """Freie Nachricht nach der letzten Frage = Handy-Modell. Gibt den Abschluss zurück oder None, wenn nichts gefragt war."""
+    with _LOCK:
+        d = _lade()
+        g = max((g for g in d.get(person, []) if g.get("frage")), key=lambda g: g["frage"], default=None)
+        if not g or datetime.now() - datetime.strptime(g.pop("frage"), "%Y-%m-%d %H:%M") > timedelta(days=1):
+            return None
+        g["modell"] = " ".join(text.split())[:40]
+        _speichere(d)
+    return _abschluss(g)

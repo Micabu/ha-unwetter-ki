@@ -55,10 +55,13 @@ views:
               {% macro zeit(x) %}{{ as_datetime(x.zeit).strftime('%d.%m. %H:%M') }}{% endmacro %}
               {% macro erg(x) %}{% if not x %}–{% elif x.erg == 'ok' %}✅ {{ zeit(x) }}{% elif x.erg == 'schluessel' %}❌ App gelöscht? {{ zeit(x) }}{% else %}⚠️ Störung {{ zeit(x) }}{% endif %}{% endmacro %}
               {% if liste %}
-              | Nr. | Name | Handy | Dabei seit | Probealarm | Gehört? | Letzter echter Alarm |
-              |:--|:--|:--|:--|:--|:--|:--|
+              {% set st = liste | selectattr('stumm', 'eq', 'ja') | list %}
+              {% if st %}Stumm getestet: **{{ st | selectattr('gehoert', 'eq', 'ja') | list | count }} von {{ st | count }}** Handys haben trotzdem geklingelt.{% endif %}
+
+              | Nr. | Name | Handy | Dabei seit | Probealarm | Gehört? | Stumm? | Letzter echter Alarm |
+              |:--|:--|:--|:--|:--|:--|:--|:--|
               {% for g in liste -%}
-              | {{ g.nr }} | {{ '🆕 ' if g.neu }}**{{ g.name | escape | replace('|', '/') }}** | {{ g.handy | replace('-Handy', '') }} | {{ g.seit[:10] }} ({{ 'heute' if g.tage == 0 else 'gestern' if g.tage == 1 else g.tage ~ ' Tage' }}) | {{ erg(g.probe) }} | {{ {'ja': '✅ ja', 'nein': '❌ nein'}.get(g.gehoert, 'offen') }} | {{ erg(g.alarm) }} |
+              | {{ g.nr }} | {{ '🆕 ' if g.neu }}**{{ g.name | escape | replace('|', '/') }}** | {{ (g.modell | escape | replace('|', '/')) or g.handy | replace('-Handy', '') }} | {{ g.seit[:10] }} ({{ 'heute' if g.tage == 0 else 'gestern' if g.tage == 1 else g.tage ~ ' Tage' }}) | {{ erg(g.probe) }} | {{ {'ja': '⚠️ ' if g.problem == 'nur kurz' else '✅ ', 'nein': '❌ nein'}.get(g.gehoert, 'offen') }}{{ (g.oft or 'ja') if g.gehoert == 'ja' }} | {{ {'ja': '🔕 ja', 'nein': 'nein'}.get(g.stumm, '–') }} | {{ erg(g.alarm) }} |
               {% endfor %}
               {% else %}
               Noch niemand angemeldet.
@@ -78,11 +81,13 @@ views:
             content: |
               {% set g = state_attr('select.alarm_teilnehmer_ausgewahltes_handy', 'handy') %}
               {% if g %}
-              **{{ g.name | escape }}** · {{ g.handy }}, angemeldet über {{ g.weg | replace('von Hand', 'Eintrag von Hand') }} am {{ g.seit }} Uhr
+              **{{ g.name | escape }}** · {{ g.handy }}{{ ' (' ~ (g.modell | escape) ~ ')' if g.modell }}, angemeldet über {{ g.weg | replace('von Hand', 'Eintrag von Hand') }} am {{ g.seit }} Uhr
               {% if g.problem == 'schluessel' %}
               ❌ Bark kennt dieses Handy nicht mehr. Wahrscheinlich wurde die App gelöscht. Bitte entfernen und neu anmelden lassen.
               {% elif g.problem == 'nicht gehört' %}
               ❌ Der Probealarm war nicht zu hören. Bitte die Einstellungen auf der Anmeldeseite prüfen.
+              {% elif g.problem == 'nur kurz' %}
+              ⚠️ Das Handy klingelt nur einmal kurz. Bitte den Dauerton nach der Anmeldeseite einstellen lassen.
               {% elif g.problem %}
               ⚠️ Die letzte Zustellung war gestört. Bitte einen Probealarm senden.
               {% else %}

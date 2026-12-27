@@ -273,33 +273,42 @@ def get_tg_invite(cfg):
     return ""
 
 _POLL_LOCK = threading.Lock()
+DIALOG_SEK, DIALOG_MAX_SEK = 60, 300  # nach einer Nachricht oder Antwort so lange sofort reagieren, damit die Fragen flott kommen
 
 def poll_telegram_feedback(cfg):
     """Knöpfe unter den Alarmen und Anmeldungen abholen. Läuft die vorige Abfrage noch, wird diese ausgelassen."""
     if not _POLL_LOCK.acquire(blocking=False): return
-    try: _poll_telegram(cfg)
+    try:
+        aktiv, ende, warten = _poll_telegram(cfg), time.time() + DIALOG_MAX_SEK, 10
+        bis = time.time() + DIALOG_SEK
+        while aktiv is not None and time.time() < min(bis, ende):
+            aktiv = _poll_telegram(cfg, warten)
+            if aktiv: bis = time.time() + DIALOG_SEK
     finally: _POLL_LOCK.release()
 
-def _poll_telegram(cfg):
-    tok = cfg.get(CONF_TG_TOKEN)
-    if not tok: return
+def _poll_telegram(cfg, warten=1):
+    """Gibt zurück: True = jemand schreibt gerade mit dem Bot, False = ruhig, None = beim ersten Mal ruhig oder Störung."""
+    tok, aktiv = cfg.get(CONF_TG_TOKEN), False
+    if not tok: return None
     off_f, ev_f = "/config/.storage/unwetter_ki_tg_offset.json", os.path.join(DATEN_DIR, "gelernte_ereignisse.json")
     try: offset = json.load(open(off_f)).get("offset", 0)
     except Exception: offset = 0
     try:
-        res = requests.get(f"{TG_BASE}{tok}/getUpdates", params={"offset": offset, "timeout": 1, "allowed_updates": '["callback_query","message"]'}, timeout=8).json()
+        res = requests.get(f"{TG_BASE}{tok}/getUpdates", params={"offset": offset, "timeout": warten, "allowed_updates": '["callback_query","message"]'}, timeout=warten + 7).json()
         for upd in res.get("result", []):
             offset = max(offset, upd["update_id"] + 1)
             if upd.get("message"):
                 anmeldung.verarbeite_nachricht(cfg, upd["message"])
+                aktiv = aktiv or (upd["message"].get("chat") or {}).get("type") == "private"
                 continue
             cb = upd.get("callback_query") or {}
             data, cb_id, msg = cb.get("data", ""), cb.get("id"), cb.get("message") or {}
-            if re.fullmatch(r"hoer_(ja|nein)_[0-9]{1,6}", data):
-                status_lbl = anmeldung.verarbeite_antwort((cb.get("from") or {}).get("id"), data)
-                requests.post(f"{TG_BASE}{tok}/answerCallbackQuery", json={"callback_query_id": cb_id, "text": status_lbl, "show_alert": "nein" in data}, timeout=5)
+            if anmeldung.ANTWORT.fullmatch(data):
+                aktiv = True
+                text, knoepfe = anmeldung.verarbeite_antwort((cb.get("from") or {}).get("id"), data)
+                requests.post(f"{TG_BASE}{tok}/answerCallbackQuery", json={"callback_query_id": cb_id}, timeout=5)
                 if msg.get("chat", {}).get("id") and msg.get("message_id"):
-                    requests.post(f"{TG_BASE}{tok}/editMessageText", json={"chat_id": msg["chat"]["id"], "message_id": msg["message_id"], "text": status_lbl}, timeout=5)
+                    requests.post(f"{TG_BASE}{tok}/editMessageText", json={"chat_id": msg["chat"]["id"], "message_id": msg["message_id"], "text": text, **({"reply_markup": knoepfe} if knoepfe else {})}, timeout=5)
                 continue
             if not data.startswith(("ki_treffer_", "ki_fehlalarm_", "ki_test_")): continue
             is_test = data.startswith("ki_test_")
@@ -321,8 +330,10 @@ def _poll_telegram(cfg):
             if msg.get("chat", {}).get("id") and msg.get("message_id"):
                 requests.post(f"{TG_BASE}{tok}/editMessageReplyMarkup", json={"chat_id": msg["chat"]["id"], "message_id": msg["message_id"], "reply_markup": {"inline_keyboard": [[{"text": status_lbl, "callback_data": "done"}]]}}, timeout=5)
         _atomic_json_write(off_f, {"offset": offset})
+        return True if aktiv else False if warten > 1 else None
     except Exception as err:
         _LOGGER.debug("Telegram Poll Hinweis: %s", str(err).replace(str(tok), "***"))
+        return None
 
 # --- v2.7.4: Lern-Archiv (ein Eintrag pro Tag, für die Webseite) ---
 LERN_ARCHIV_MAX = 400

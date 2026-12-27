@@ -15,6 +15,7 @@ class TestAnmeldung(V297):
     def setUp(self):
         super().setUp()
         anmeldung._letzte_probe.clear(); anmeldung._bot.clear()
+        p = mock.patch.object(helpers, "DIALOG_SEK", 0); p.start(); self.addCleanup(p.stop)
 
     def bot(self, *texte, person=5, typ="private", bark=200, cfg=None, aus=(), name="Anna <b>"):
         """Nachrichten an den Bot schicken. Gibt (Antworten an die Person, Bark, ntfy, Nachrichten an Michael) zurück."""
@@ -33,7 +34,7 @@ class TestAnmeldung(V297):
         with mock.patch("requests.post", side_effect=post), mock.patch("requests.get", side_effect=get), mock.patch.object(helpers.time, "sleep"):
             helpers.poll_telegram_feedback(cfg or self.CFG)
         tg = [j for u, j in rufe if u.endswith("/sendMessage")]
-        return ([j["text"] for j in tg if j["chat_id"] == person], [j for u, j in rufe if "day.app" in u], [j for u, j in rufe if "ntfy" in u],
+        return ([j["text"] for j in tg if str(j["chat_id"]) == str(person)], [j for u, j in rufe if "day.app" in u], [j for u, j in rufe if "ntfy" in u],
                 [j["text"] for j in tg if j["chat_id"] == "7"])
 
     def alarm(self, cfg=None, ampel="ROT", minute=0, aus=()):
@@ -145,8 +146,54 @@ class TestAnmeldung(V297):
         antwort = self.bot(f"/start i_{KEY}")[0]; self.assertEqual(len(antwort), 2); self.assertIn("laut geklingelt", antwort[1])
         self.assertEqual(len(self.bot("hallo")[0]), 1)
         self.knopf("hoer_nein_1", person=6); self.assertIsNone(self.geraet(1)["gehoert"])   # fremdes Handy
-        rufe = self.knopf("hoer_nein_1"); self.assertEqual((self.geraet(1)["gehoert"], self.geraet(1)["problem"]), ("nein", "nicht gehört")); self.assertTrue(any("editMessageText" in u for u, _ in rufe))
-        self.knopf("hoer_ja_1"); self.assertEqual(self.geraet(1)["problem"], "")
+        rufe = self.knopf("hoer_nein_1"); self.assertEqual((self.geraet(1)["gehoert"], self.geraet(1)["problem"]), ("nein", "nicht gehört")); self.assertIn("stumm", self.naechste(rufe)["text"])
+
+    def naechste(self, rufe): return next(j for u, j in rufe if u.endswith("editMessageText"))
+
+    def test_fragen_nach_dem_probealarm(self):
+        frage = self.bot(f"/start a_{KANAL}")[0][1]; self.assertIn("Wofür?", frage); self.assertIn("freiwillig", frage)
+        r = self.naechste(self.knopf("hoer_ja_1")); self.assertIn("Wie oft", r["text"]); self.assertEqual([k["callback_data"] for k in r["reply_markup"]["inline_keyboard"][0]], ["oft_1_1", "oft_5_1", "oft_mehr_1"])
+        self.assertIn("stumm", self.naechste(self.knopf("oft_mehr_1"))["text"]); r = self.naechste(self.knopf("stumm_ja_1")); self.assertIn("Welches Handy", r["text"])
+        self.assertIn("funktioniert", self.bot("Samsung  Galaxy\nA54")[0][0]); g = self.geraet(1)
+        self.assertEqual((g["gehoert"], g["oft"], g["stumm"], g["modell"], g["problem"]), ("ja", "öfter", "ja", "Samsung Galaxy A54", ""))
+        self.assertIn("anmelden/", self.bot("Samsung")[0][0])   # nur einmal gefragt, danach wieder normale Antwort
+        anmeldung._letzte_probe.clear(); self.assertEqual(len(self.bot("Test")[0]), 2); g = self.geraet(1); self.assertEqual((g["gehoert"], g["oft"], g["stumm"], g["modell"]), (None, "", None, "Samsung Galaxy A54"))
+        r = self.naechste(self.knopf("stumm_nein_1")); self.assertNotIn("reply_markup", r)   # Modell ist bekannt: nicht noch einmal fragen
+        self.bot("Stopp"); self.assertNotIn("Samsung", open(anmeldung.DATEI).read() + open(anmeldung.VERLAUF).read())
+
+    def test_bot_antwortet_waehrend_der_fragen_sofort(self):
+        uhr, abfragen = [1000.0], []
+        nachricht = [{"update_id": 5, "message": {"text": "hallo", "chat": {"id": 5, "type": "private"}}}]
+        def lauf(folge):
+            abfragen.clear()
+            def get(url, params=None, timeout=0, **kw):
+                abfragen.append(params["timeout"]); uhr[0] += params["timeout"]
+                if len(abfragen) > len(folge): return Resp({"ok": True, "result": []})
+                if folge[len(abfragen) - 1] is None: raise requests.ConnectionError("aus")
+                return Resp({"ok": True, "result": folge[len(abfragen) - 1]})
+            with mock.patch("requests.get", side_effect=get), mock.patch.object(helpers, "sende_telegram", return_value=True), mock.patch.object(helpers, "DIALOG_SEK", 60), mock.patch.object(helpers.time, "time", lambda: uhr[0]):
+                helpers.poll_telegram_feedback(self.CFG)
+            return abfragen
+        self.assertEqual(lauf([[]]), [1])                              # ruhig: eine kurze Abfrage wie bisher
+        self.assertEqual(lauf([nachricht]), [1] + [10] * 6)            # danach 60 s lang sofort reagieren
+        self.assertEqual(lauf([nachricht, None]), [1, 10])             # Störung: aufhören, der nächste Takt übernimmt
+        self.assertLessEqual(len(lauf([nachricht] * 100)), 32)         # nie länger als 5 Minuten
+
+    def test_nur_einmal_geklingelt_und_ueberspringen(self):
+        self.bot(f"/start a_{KANAL}"); self.knopf("hoer_ja_1"); self.knopf("oft_1_1"); self.assertEqual(self.geraet(1)["problem"], "nur kurz")
+        self.knopf("stumm_ja_1"); r = self.naechste(self.knopf("handy_nein_1")); self.assertIn("Dauerton", r["text"]); self.assertEqual(self.geraet(1)["modell"], "")
+        self.knopf("stumm_ja_1"); self.assertEqual(self.knopf("oft_7_1"), [])
+
+    def test_modell_frage_verfaellt_und_befehle_gehen_vor(self):
+        self.bot(f"/start a_{KANAL}"); self.knopf("stumm_ja_1"); self.assertIn("Minute", self.bot("Test")[0][0]); self.assertEqual(self.geraet(1)["modell"], "")
+        d = anmeldung._lade(); d["5"][0]["frage"] = "2026-01-01 00:00"; anmeldung._speichere(d); self.assertIn("anmelden/", self.bot("Pixel 8")[0][0]); self.assertEqual(self.geraet(1)["modell"], "")
+
+    def test_fragen_nach_probealarm_aus_home_assistant(self):
+        self.bot(f"/start a_{KANAL}"); self.bot(f"/start i_{KEY}", person=6)
+        with mock.patch("requests.post", return_value=Resp({"ok": True})): anmeldung.von_hand("Oma", KEY2)
+        with mock.patch("requests.post", return_value=Resp({"ok": True})), mock.patch.object(helpers, "sende_telegram", return_value=True) as tg:
+            anmeldung.probe_nr(1, self.CFG); self.assertEqual([c.args[0]["telegram_chat_id"] for c in tg.call_args_list], ["5"])
+            tg.reset_mock(); anmeldung.frage_nach(self.CFG, [1, 2, 3, 9]); self.assertEqual([c.args[0]["telegram_chat_id"] for c in tg.call_args_list], ["5", "6"])
 
     def test_zustellung_je_handy(self):
         self.bot(f"/start i_{KEY}"); self.bot(f"/start i_{KEY2}", person=6)

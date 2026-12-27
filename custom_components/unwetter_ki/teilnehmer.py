@@ -103,13 +103,13 @@ class TeilnehmerKnopf(_Basis, ButtonEntity):
         if self._key in ("probe_einer", "entfernen", "umbenennen") and not g:
             text = "Bitte zuerst ein Handy auswählen."
         elif self._key == "probe_einer":
-            text = await lauf(anmeldung.probe_nr, g["nr"])
+            text = await lauf(anmeldung.probe_nr, g["nr"], self._data.get("cfg", self._entry.data))
         elif self._key == "entfernen":
             text = await lauf(anmeldung.entferne_nr, self._data.get("cfg", self._entry.data), g["nr"])
         elif self._key == "umbenennen":
             text = await lauf(anmeldung.benenne_um, g["nr"], w.pop("name", ""))
         elif self._key == "probe_alle":
-            text = await lauf(anmeldung.probe_alle)
+            text = await lauf(anmeldung.probe_alle, self._data.get("cfg", self._entry.data))
         else:
             text = await lauf(anmeldung.von_hand, w.get("name", ""), w.get("schluessel", ""))
             if text.startswith("Eingetragen"):
