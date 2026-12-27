@@ -97,14 +97,14 @@ class TestAlarmregeln(V297):
         self.assertEqual(self.w("GEWITTER", "Amtliche WARNUNG vor GEWITTER", boden=0.44, regen=13.0)[0]["ampel"], "ROT")
 
     def test_wiederholung_leise_neues_laut(self):
-        _, m = self.l(boeen=100.0); self.assertEqual(set(self.leise(0)), {False}); self.assertEqual(m.count("Fehlwarnungen sind möglich"), 1)
+        _, m = self.l(boeen=100.0); self.assertEqual(self.leise(0), [False, True, True]); self.assertEqual(m.count("Fehlwarnungen sind möglich"), 1)
         n = len(self.posts); _, m = self.l(61, boeen=100.0); self.assertEqual(set(self.leise(n)), {True}); self.assertIn("DAUERT AN", m)
         n = len(self.posts); _, m = self.l(71, boeen=100.0, regen=20.0, boden=0.44)   # neue Flutgefahr
-        self.assertEqual(set(self.leise(n)), {False}); self.assertIn("STURZFLUT", m)
-        n = len(self.posts); self.l(100, boeen=100.0, regen=30.0, boden=0.44); self.assertEqual(set(self.leise(n)), {False})   # deutlich mehr Regen
+        self.assertEqual(self.leise(n), [False, True, True]); self.assertIn("STURZFLUT", m)
+        n = len(self.posts); self.l(100, boeen=100.0, regen=30.0, boden=0.44); self.assertEqual(self.leise(n), [False, True, True])   # deutlich mehr Regen
 
     def test_nachgeholter_alarm_ist_laut(self):
-        self.l(boeen=100.0, tg=False); n = len(self.posts); self.l(10, boeen=100.0); self.assertEqual(set(self.leise(n)), {False})
+        self.l(boeen=100.0, tg=False); n = len(self.posts); self.l(10, boeen=100.0); self.assertEqual(self.leise(n), [False, True, True])
 
     def test_iphone_wecker_leise(self):
         rufe = []

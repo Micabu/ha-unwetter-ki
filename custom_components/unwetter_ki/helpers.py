@@ -144,10 +144,19 @@ def _sende_auftraege(name, url, auftraege):
             fehler += 1
     return erg
 
-def weckrufe(keys, topics, titel, text, leise=False):
+def weckrufe(keys, topics, titel, text, leise=False, kennung=None):
     ton = {"level": "passive"} if leise else TON_LAUT
+    if kennung: ton = {**ton, "id": kennung}  # gleiche Kennung = die zweite Nachricht ersetzt die erste, statt doppelt dazustehen
     return {**_sende_auftraege("Bark", BARK_URL, [{"title": titel, "body": text, "group": "Unwetter", "device_keys": keys[i:i + BARK_MAX], **ton} for i in range(0, len(keys), BARK_MAX)]),
             **_sende_auftraege("ntfy", NTFY_URL, [{"topic": t, "title": titel, "message": text, "priority": 2 if leise else 5} for t in topics])}
+
+WECKRUF_WIEDERHOLUNG_SEK = 45
+
+def _klingle_nochmal(keys, titel, text, kennung):
+    """iOS bricht den 30-s-Ton ab, sobald eine andere Nachricht mit Ton kommt (Michaels Test 27.12. ohne WLAN: Telegram nach Bark). Darum klingelt es zweimal."""
+    t = threading.Timer(WECKRUF_WIEDERHOLUNG_SEK, weckrufe, (keys, [], titel, text), {"kennung": kennung})
+    t.daemon = True
+    t.start()
 
 def sende_weckruf(cfg, titel, text, leise=False):
     """v3.0.0: lauter Alarm für Handys ohne Home Assistant, auch bei Stummschaltung (Bark = iPhone 30 s Dauerton, ntfy = Android).
@@ -160,7 +169,10 @@ def sende_weckruf(cfg, titel, text, leise=False):
     else:
         keys = list(dict.fromkeys(keys + anmeldung.empfaenger("i")))
         if not leise: topics = list(dict.fromkeys(topics + anmeldung.empfaenger("a")))
-    erg = weckrufe(keys, topics, titel, text, leise)
+    kennung = f"uw{int(time.time())}"
+    erg = weckrufe(keys, topics, titel, text, leise, None if leise else kennung)
+    nochmal = [k for k in keys if erg.get(k) == "ok"]
+    if nochmal and not leise: _klingle_nochmal(nochmal, titel, text, kennung)
     if not leise and not cfg.get("_testmodus"): anmeldung.merke(erg, "alarm")
 
 def probealarm(art, code):
@@ -220,14 +232,16 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True):
             kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
             mentions = (cfg.get(CONF_TG_MENTIONS) or "").strip()
             ok = sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – DAUERT AN' if leise else ''}</b>\n{begr}\n{mod_txt}\n<i>ℹ️ {HINWEIS}</i>{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb, leise=leise)
+            # v3.0.0: Nur die erste Telegram-Nachricht hat einen Ton, und der Weckruf kommt ganz zuletzt: jede spätere Nachricht mit Ton bricht ihn am iPhone ab
+            if ok is False: pass  # Telegram gestört: den Weckruf nicht aufhalten, die Hinweise kommen beim Nachholen
+            elif typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!", leise=True)
+            elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!", leise=True)
+            elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!", leise=True)
             if not st.get("offen") or seit > 3600:
                 for sende in (sende_ha_wecker, sende_weckruf):
                     sende(cfg, f"🚨 {'TEST-ALARM' if typ == 'TEST' else 'UNWETTER-ALARM'} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – dauert an' if leise else ''}", f"{begr}\n{HINWEIS}", leise=leise)
-            if typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!", leise=leise)
-            elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!", leise=leise)
-            elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!", leise=leise)
             time.sleep(10)
-            sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!", leise=leise)
+            sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!", leise=True)
             if typ != "TEST":
                 st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ, "offen": ok is False})
                 _atomic_json_write(st_f, st)

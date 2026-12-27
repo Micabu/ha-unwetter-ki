@@ -16,6 +16,7 @@ class TestAnmeldung(V297):
         super().setUp()
         anmeldung._letzte_probe.clear(); anmeldung._bot.clear()
         p = mock.patch.object(helpers, "DIALOG_SEK", 0); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(helpers.threading, "Timer"); p.start(); self.addCleanup(p.stop)
 
     def bot(self, *texte, person=5, typ="private", bark=200, cfg=None, aus=(), name="Anna <b>"):
         """Nachrichten an den Bot schicken. Gibt (Antworten an die Person, Bark, ntfy, Nachrichten an Michael) zurück."""
@@ -98,6 +99,20 @@ class TestAnmeldung(V297):
 
     def test_von_hand_und_angemeldet_klingelt_einmal(self):
         self.bot(f"/start i_{KEY}"); self.assertEqual(self.alarm({**self.CFG, "bark_keys": f"{KEY2},{KEY}"})[0][0]["device_keys"], [KEY2, KEY])
+
+    def test_weckruf_zuletzt_und_zweites_klingeln(self):
+        self.bot(f"/start i_{KEY}"); rufe = []
+        with mock.patch("requests.post", side_effect=lambda url, json=None, **kw: rufe.append((url, json)) or Resp({"ok": True})), mock.patch.object(helpers.time, "sleep"), mock.patch.object(helpers.threading, "Timer") as timer:
+            helpers.alarm_manager(self.CFG, "ROT", "STURM", "Böen 100", "", 0, 100)
+            bark = next(i for i, (u, _) in enumerate(rufe) if "day.app" in u)
+            self.assertEqual([j["disable_notification"] for u, j in rufe if "sendMessage" in u], [False, True, True]); self.assertFalse(any(not j["disable_notification"] for u, j in rufe[bark:] if "sendMessage" in u))
+            sek, fn, args, kw = timer.call_args.args
+            self.assertEqual(sek, 45); fn(*args, **kw); erst, zweit = [j for u, j in rufe if "day.app" in u]; self.assertEqual(erst, zweit); self.assertEqual((erst["device_keys"], erst["call"], bool(erst["id"])), ([KEY], "1", True))
+            timer.reset_mock(); helpers.sende_weckruf(self.CFG, "t", "x", leise=True); timer.assert_not_called()
+
+    def test_antwort_des_bots_ist_leise(self):
+        with mock.patch.object(helpers, "sende_telegram", return_value=True) as tg: self.bot(f"/start i_{KEY}", "Test")
+        self.assertTrue(tg.call_args_list); self.assertTrue(all(c.kwargs.get("leise") for c in tg.call_args_list))
 
     def test_ausfall_von_ntfy_haelt_nicht_auf(self):
         with mock.patch.object(anmeldung, "empfaenger", lambda art: [f"k{i}" for i in range(50)] if art == "a" else []):

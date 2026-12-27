@@ -312,7 +312,7 @@ def verarbeite_nachricht(cfg, msg):
         _LOGGER.error("Anmeldung fehlgeschlagen: %s", type(err).__name__)
         text = "Das hat gerade nicht geklappt. Bitte versuchen Sie es später noch einmal."
     ziel = {CONF_TG_TOKEN: cfg.get(CONF_TG_TOKEN), CONF_TG_CHAT: chat["id"]}
-    sende_telegram(ziel, text)
+    sende_telegram(ziel, text, leise=True)  # mit Ton würde die Antwort den Probealarm am iPhone abbrechen
     # Nach einem Probealarm nachfragen, die Antworten stehen dann im Dashboard
     try:
         if vorher != _letzte_probe.get(str(chat["id"])):
