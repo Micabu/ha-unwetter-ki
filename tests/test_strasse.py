@@ -83,7 +83,7 @@ class TestStrasse(unittest.TestCase):
         """Solange nicht verglichen ist, darf der Straßenwert nur in Anzeige, Kontrolllicht-Text und Archiv vorkommen."""
         with open(os.path.join(HIER, "..", "custom_components", "unwetter_ki", "__init__.py"), encoding="utf-8") as f:
             zeilen = [z.strip() for z in f if "strassen" in z]
-        self.assertEqual(len(zeilen), 4, zeilen)
+        self.assertEqual(len(zeilen), 5, zeilen)
         self.assertFalse([z for z in zeilen if any(w in z for w in ("ampel", "gelb", "rot_", "max_1h", "max_boeen", "begr"))])
 
 

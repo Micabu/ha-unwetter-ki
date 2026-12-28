@@ -716,7 +716,10 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         max_1h = max(max_1h, nc60)
     nc_gelb = nc60 >= 0.6 * settings["regen_1h_alarm"]
     # v3.0.0 (Michael 28.12.): DWD-Straßenstationen bis 15 km, vorerst nur Anzeige und Archiv. Ampel, Alarm und Lernen bleiben unberührt
-    strassen = strasse.bewerte(strasse.hole(lat, lon), max(radar_mm.values(), default=0.0), settings["regen_1h_alarm"], settings["sturm_hinweis"])
+    try: strassen = strasse.bewerte(strasse.hole(lat, lon), max(radar_mm.values(), default=0.0), settings["regen_1h_alarm"], settings["sturm_hinweis"])
+    except Exception as err:  # eine reine Zusatzquelle darf den Lauf und damit den Alarm nie aufhalten
+        _LOGGER.error("Straßenwetter: %s", err)
+        strassen = strasse.bewerte([], 0.0, 0.0, 0.0)
     # v2.9.1 (Testplan T14): künstliche Lage nur im Testmodus; Archive/Lernen bekommen sie nicht
     testmodus = bool(settings.get("testmodus", False))
     test_lage = settings.get("test_lage", "Keine") if testmodus else "Keine"

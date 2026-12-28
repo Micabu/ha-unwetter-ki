@@ -79,6 +79,11 @@ class TestWebseite(Basis):
             st = uk._berechne_ki_daten(CFG_ENTRY, self.settings())
         self.assertTrue(p.called); self.assertIn(st["ampel"], ("GRUEN", "GELB", "ROT"))
 
+    def test_fehler_im_strassenwetter_haelt_den_lauf_nicht_auf(self):
+        with mock.patch("requests.get", side_effect=make_get(st=True)), mock.patch.object(uk.strasse, "hole", side_effect=KeyError("x")) as h:
+            st = uk._berechne_ki_daten(CFG_ENTRY, self.settings())
+        self.assertTrue(h.called); self.assertEqual((st["strassen"]["anzahl"], st["strassen"]["hinweis"]), (0, ""))
+
 
 if __name__ == "__main__":
     unittest.main()
