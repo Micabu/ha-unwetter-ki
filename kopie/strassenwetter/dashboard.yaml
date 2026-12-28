@@ -1,0 +1,244 @@
+views:
+  - title: Straßenwetter
+    path: strassenwetter
+    icon: mdi:road-variant
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Alle Stationen, nächste zuerst
+            icon: mdi:format-list-bulleted
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set s = (state_attr('sensor.strassenwetter_stationen', 'stationen') or []) | rejectattr('regen_mm_h', 'none') | list + (state_attr('sensor.strassenwetter_stationen', 'stationen') or []) | selectattr('regen_mm_h', 'none') | rejectattr('fahrbahn_c', 'none') | list %}
+              {% macro w(v) %}{{ (v | string).replace('.', ',') if v is not none else '–' }}{% endmacro %}
+              {% if s %}
+              | Station | km | Regen | Böen | Luft | Straße |
+              |:--|--:|--:|--:|--:|--:|
+              {% for x in s | sort(attribute='km') %}| {{ x.name }} | {{ x.km | round(0, default=0) | int }} | {{ w(x.regen_mm_h) }} | {{ w(x.boeen_kmh) }} | {{ w(x.luft_c) }} | {{ w(x.fahrbahn_c) }} |
+              {% endfor %}
+
+              Regen in mm/h, Böen in km/h, Temperaturen in °C. Gemessen um {{ (s | map(attribute='zeit') | max)[11:] }} Uhr. Ein Strich heißt: Die Station misst diesen Wert nicht. Quelle: Deutscher Wetterdienst
+              {% else %}
+              Gerade keine Werte vom Deutschen Wetterdienst.
+              {% endif %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Jetzt im Umkreis von 15 km
+            icon: mdi:map-marker-radius
+          - type: tile
+            entity: sensor.strassenwetter_regen_hochster
+            name: Stärkster Regen
+            color: blue
+            state_content:
+              - state
+              - station
+          - type: tile
+            entity: sensor.strassenwetter_boen_hochste
+            name: Stärkste Böe
+            color: orange
+            state_content:
+              - state
+              - station
+          - type: tile
+            entity: sensor.strassenwetter_fahrbahn_kalteste
+            name: Kälteste Fahrbahn
+            color: light-blue
+            state_content:
+              - state
+              - station
+          - type: tile
+            entity: sensor.strassenwetter_stationen
+            name: Stationen mit Werten
+            color: green
+          - type: heading
+            heading: Wichtige Stationen
+            icon: mdi:star-outline
+          - type: tile
+            entity: sensor.haindlfing_boen
+            name: Haindlfing Böen
+            color: orange
+          - type: tile
+            entity: sensor.haindlfing_temperatur
+            name: Haindlfing Luft
+            color: red
+          - type: tile
+            entity: sensor.allershausen_sud_regen
+            name: Allershausen Süd Regen
+            color: blue
+      - type: grid
+        cards:
+          - type: heading
+            heading: Datenabruf
+            icon: mdi:cloud-download-outline
+          - type: custom:strassenwetter-status
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Verlauf 24 Stunden, alle Stationen
+            icon: mdi:chart-line
+            grid_options:
+              columns: full
+          - type: history-graph
+            title: Regen
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p635_regen
+                name: Allershausen S
+              - entity: sensor.strassenwetter_p534_regen
+                name: Leonhardsbuch
+              - entity: sensor.strassenwetter_p842_regen
+                name: Achering
+              - entity: sensor.strassenwetter_p837_regen
+                name: Massenhausen
+              - entity: sensor.strassenwetter_v103_regen
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p772_regen
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p634_regen
+                name: Allershausen N
+              - entity: sensor.strassenwetter_p838_regen
+                name: AK Neufahrn A92
+              - entity: sensor.strassenwetter_p733_regen
+                name: Mintraching
+              - entity: sensor.strassenwetter_p640_regen
+                name: Aiterbach
+              - entity: sensor.strassenwetter_v620_regen
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_regen
+                name: Eichethof
+              - entity: sensor.strassenwetter_p840_regen
+                name: Echinger See
+              - entity: sensor.strassenwetter_p539_regen
+                name: Paunzhausen
+              - entity: sensor.strassenwetter_p679_regen
+                name: Sünzhausen (Nord)
+              - entity: sensor.strassenwetter_p641_regen
+                name: Giegenhausen
+          - type: history-graph
+            title: Böen
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_v103_boeen
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p733_boeen
+                name: Mintraching
+              - entity: sensor.strassenwetter_v620_boeen
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_boeen
+                name: Eichethof
+          - type: history-graph
+            title: Luft
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p730_luft
+                name: Weng
+              - entity: sensor.strassenwetter_p534_luft
+                name: Leonhardsbuch
+              - entity: sensor.strassenwetter_p648_luft
+                name: FH Spange
+              - entity: sensor.strassenwetter_p842_luft
+                name: Achering
+              - entity: sensor.strassenwetter_v103_luft
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p772_luft
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p634_luft
+                name: Allershausen N
+              - entity: sensor.strassenwetter_p838_luft
+                name: AK Neufahrn A92
+              - entity: sensor.strassenwetter_p733_luft
+                name: Mintraching
+              - entity: sensor.strassenwetter_p640_luft
+                name: Aiterbach
+              - entity: sensor.strassenwetter_v620_luft
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_luft
+                name: Eichethof
+              - entity: sensor.strassenwetter_p843_luft
+                name: Lohhof
+              - entity: sensor.strassenwetter_p840_luft
+                name: Echinger See
+              - entity: sensor.strassenwetter_p539_luft
+                name: Paunzhausen
+              - entity: sensor.strassenwetter_p751_luft
+                name: Garching N
+              - entity: sensor.strassenwetter_p844_luft
+                name: Oberschleissheim
+              - entity: sensor.strassenwetter_p679_luft
+                name: Sünzhausen (Nord)
+              - entity: sensor.strassenwetter_p641_luft
+                name: Giegenhausen
+          - type: history-graph
+            title: Straße
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p635_strasse
+                name: Allershausen S
+              - entity: sensor.strassenwetter_p730_strasse
+                name: Weng
+              - entity: sensor.strassenwetter_p534_strasse
+                name: Leonhardsbuch
+              - entity: sensor.strassenwetter_p648_strasse
+                name: FH Spange
+              - entity: sensor.strassenwetter_p636_strasse
+                name: Fuerholzen
+              - entity: sensor.strassenwetter_p842_strasse
+                name: Achering
+              - entity: sensor.strassenwetter_p536_strasse
+                name: Oberallershausen
+              - entity: sensor.strassenwetter_p647_strasse
+                name: Freising
+              - entity: sensor.strassenwetter_p837_strasse
+                name: Massenhausen
+              - entity: sensor.strassenwetter_v103_strasse
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p772_strasse
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p838_strasse
+                name: AK Neufahrn A92
+              - entity: sensor.strassenwetter_p733_strasse
+                name: Mintraching
+              - entity: sensor.strassenwetter_p640_strasse
+                name: Aiterbach
+              - entity: sensor.strassenwetter_v620_strasse
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_strasse
+                name: Eichethof
+              - entity: sensor.strassenwetter_p843_strasse
+                name: Lohhof
+              - entity: sensor.strassenwetter_p840_strasse
+                name: Echinger See
+              - entity: sensor.strassenwetter_p539_strasse
+                name: Paunzhausen
+              - entity: sensor.strassenwetter_p633_strasse
+                name: Pfaffenhofen
+              - entity: sensor.strassenwetter_p751_strasse
+                name: Garching N
+              - entity: sensor.strassenwetter_p679_strasse
+                name: Sünzhausen (Nord)
+              - entity: sensor.strassenwetter_p641_strasse
+                name: Giegenhausen
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Landkarte der Messstellen
+            icon: mdi:map
+            grid_options:
+              columns: full
+          - type: custom:strassenwetter-karte

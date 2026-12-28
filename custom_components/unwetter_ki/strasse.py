@@ -2,7 +2,7 @@
 Nur Standardbibliothek + requests. Vorerst nur Anzeige und Archiv: kein Einfluss auf Ampel, Alarm und Lernen.
 
   python3 strasse.py 48.388 11.6593     aktuelle Werte als JSON (für die Sensoren in Home Assistant)"""
-import json, logging, math, sqlite3, sys
+import json, logging, math, re, sqlite3, sys
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import requests
@@ -10,7 +10,9 @@ import requests
 _LOGGER = logging.getLogger(__name__)
 TZ = ZoneInfo("Europe/Berlin")
 BASIS = "https://opendata." + "dwd.de/weather/weather_reports/road_weather_stations/FN/"
-DATEIEN = ("swis2-ISXD70_DWFN_LATEST-BY---bin", "swis2-ISXD70_DWNB_LATEST-NB---bin")  # Autobahnen, übrige Straßen
+DATEIEN = ("swis2-ISXD70_DWFN_LATEST-BY---bin", "swis2-ISXD70_DWNB_LATEST-NB---bin")
+PAKETE = ("autobahn", "strasse")                       # Inhalt der beiden Dateien: Autobahnen, übrige Straßen
+STRASSEN = {"V103": "FS 9"}                            # laut DWD-Stationsliste, fehlt in der Messdatei
 UMKREIS_KM, ALTER_MAX_MIN = 15.0, 45
 NAMEN = {"P679": "Sünzhausen (Nord)"}                   # gleichnamiger Ort 14,5 km nördlich, nicht unser Ort
 REGEN_MAX, BOEEN_MAX = 150.0, 250.0                    # darüber ist es ein Messfehler
@@ -101,6 +103,13 @@ def lies_bufr(daten):
 
 
 # ---------------------------------------------------------------- Stationen im Umkreis
+def _strasse(e):
+    """A009S -> A9 Süd, ohne Angabe leer."""
+    m = re.fullmatch(r"([A-Z]+)0*(\d+)([NSEWO]?)", e.get("strasse") or "")
+    richtung = {"N": " Nord", "S": " Süd", "E": " Ost", "O": " Ost", "W": " West"}
+    return m[1] + m[2] + richtung.get(m[3], "") if m else STRASSEN.get(e["id"], "")
+
+
 def nahe_stationen(saetze, lat, lon, jetzt=None):
     """Frische Werte der Stationen im Umkreis, nächste zuerst. Unmögliche Werte werden zu None."""
     jetzt, aus = jetzt or datetime.now(timezone.utc), []
@@ -115,7 +124,8 @@ def nahe_stationen(saetze, lat, lon, jetzt=None):
             continue
         regen = None if e["regen_kg_m2_s"] is None else round(e["regen_kg_m2_s"] * 3600, 1)
         boeen = None if e["boeen_ms"] is None else round(e["boeen_ms"] * 3.6, 1)
-        aus.append({"id": e["id"], "name": NAMEN.get(e["id"], e["name"]), "km": round(km, 1), "zeit": zeit.astimezone(TZ).strftime("%Y-%m-%dT%H:%M"),
+        aus.append({"id": e["id"], "name": NAMEN.get(e["id"], e["name"]), "km": round(km, 1), "lat": round(e["lat"], 5), "lon": round(e["lon"], 5),
+                    "strasse": _strasse(e), "hoehe_m": None if e["hoehe"] is None else round(e["hoehe"]), "zeit": zeit.astimezone(TZ).strftime("%Y-%m-%dT%H:%M"),
                     "luft_c": None if e["luft_k"] is None else round(e["luft_k"] - 273.15, 1),
                     "fahrbahn_c": None if e.get("fahrbahn_k") is None else round(e["fahrbahn_k"] - 273.15, 1),
                     "wind_kmh": None if e["wind_ms"] is None else round(e["wind_ms"] * 3.6, 1),
@@ -126,15 +136,15 @@ def nahe_stationen(saetze, lat, lon, jetzt=None):
 
 def hole(lat, lon, timeout=10):
     """Aktuelle Stationen im Umkreis. Fällt eine Datei aus, zählt die andere; ohne Daten leere Liste."""
-    saetze = []
-    for fn in DATEIEN:
+    aus = []
+    for fn, paket in zip(DATEIEN, PAKETE):
         try:
             r = requests.get(BASIS + fn, timeout=timeout)
             r.raise_for_status()
-            saetze += lies_bufr(r.content)
+            aus += [{**s, "paket": paket} for s in nahe_stationen(lies_bufr(r.content), lat, lon)]
         except Exception as err:
             _LOGGER.warning("Straßenwetter %s: %s", fn[13:17], err)
-    return nahe_stationen(saetze, lat, lon)
+    return sorted(aus, key=lambda x: x["km"])
 
 
 def _bestaetigt(stationen, feld, anteil, zusatz=False):

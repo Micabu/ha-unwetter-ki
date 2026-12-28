@@ -25,6 +25,7 @@ class TestStrasse(unittest.TestCase):
         h = next(x for x in n if x["id"] == "V103")
         self.assertEqual((h["name"], h["km"], h["zeit"], h["boeen_kmh"], h["wind_kmh"], h["luft_c"], h["regen_mm_h"]), ("Haindlfing", 6.9, "2026-12-28T10:45", 55.4, 35.3, 6.2, 0.0))
         self.assertEqual((n[0]["id"], n[0]["fahrbahn_c"], n[0]["luft_c"], n[0]["boeen_kmh"]), ("P635", 6.9, None, None))
+        self.assertEqual((h["lat"], h["lon"], h["strasse"], h["hoehe_m"], n[0]["strasse"]), (48.43256, 11.72524, "FS 9", 502, "A9 Süd"))
         self.assertLessEqual(max(x["km"] for x in n), 15)
 
     def test_alte_messung_zaehlt_nicht(self):
@@ -51,7 +52,9 @@ class TestStrasse(unittest.TestCase):
             if "DWFN" in url: raise requests.ConnectionError("weg")
             return mock.Mock(content=NB, raise_for_status=lambda: None)
         with mock.patch.object(S.requests, "get", get), mock.patch.object(S, "ALTER_MAX_MIN", 1e9), self.assertLogs(S._LOGGER, "WARNING"):
-            self.assertIn("V103", [x["id"] for x in S.hole(*ORT)])
+            n = S.hole(*ORT)
+            self.assertIn("V103", [x["id"] for x in n])
+            self.assertEqual({x["paket"] for x in n}, {"strasse"})
 
     def test_einzelner_defekter_fuehler(self):
         self.assertEqual(S.bewerte([st("A", 80.0), st("B", 0.0)], 0.0, 20, 60)["hinweis"], "")

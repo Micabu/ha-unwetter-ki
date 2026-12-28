@@ -1,0 +1,585 @@
+# Live-Werte der DWD-Straßenstationen in Home Assistant, unabhängig vom Unwetter-Wächter.
+# Braucht /config/strassenwetter/strasse.py, fürs Dashboard karte.js und leaflet.* in /config/www/strassenwetter/. Beenden: diese Datei löschen und die YAML-Konfiguration neu laden.
+shell_command:
+  strassenwetter_holen: "python3 -B /config/strassenwetter/strasse.py 48.388 11.6593"
+template:
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    actions:
+      - action: shell_command.strassenwetter_holen
+        response_variable: antwort
+      - variables:
+          alle: "{{ (antwort.stdout | from_json(default={})).get('stationen', []) if antwort.returncode == 0 else [] }}"
+          regen: "{{ alle | selectattr('regen_mm_h', 'is_number') | sort(attribute='regen_mm_h', reverse=true) | list }}"
+          boeen: "{{ alle | selectattr('boeen_kmh', 'is_number') | sort(attribute='boeen_kmh', reverse=true) | list }}"
+          fahrbahn: "{{ alle | selectattr('fahrbahn_c', 'is_number') | sort(attribute='fahrbahn_c') | list }}"
+          haindlfing: "{{ alle | selectattr('id', 'eq', 'V103') | first | default({}) }}"
+          allershausen: "{{ alle | selectattr('id', 'eq', 'P635') | first | default({}) }}"
+          nach_id: "{{ dict(zip(alle | map(attribute='id') | list, alle)) }}"
+    sensor:
+      - name: Straßenwetter Abruf
+        unique_id: strassenwetter_abruf
+        icon: mdi:cloud-download-outline
+        device_class: timestamp
+        state: "{{ now().isoformat() }}"
+      - name: Straßenwetter Stationen
+        unique_id: strassenwetter_stationen
+        icon: mdi:road-variant
+        state: "{{ alle | count }}"
+        attributes:
+          stationen: "{{ alle }}"
+      - name: Straßenwetter Regen höchster
+        unique_id: strassenwetter_regen
+        icon: mdi:weather-pouring
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ regen | count > 0 }}"
+        state: "{{ regen[0].regen_mm_h }}"
+        attributes:
+          station: "{{ regen[0].name if regen and regen[0].regen_mm_h > 0 else 'überall trocken' }}"
+      - name: Straßenwetter Böen höchste
+        unique_id: strassenwetter_boeen
+        icon: mdi:weather-windy
+        unit_of_measurement: km/h
+        device_class: wind_speed
+        state_class: measurement
+        availability: "{{ boeen | count > 0 }}"
+        state: "{{ boeen[0].boeen_kmh }}"
+        attributes:
+          station: "{{ boeen[0].name if boeen else '' }}"
+      - name: Straßenwetter Fahrbahn kälteste
+        unique_id: strassenwetter_fahrbahn
+        icon: mdi:snowflake-thermometer
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ fahrbahn | count > 0 }}"
+        state: "{{ fahrbahn[0].fahrbahn_c }}"
+        attributes:
+          station: "{{ fahrbahn[0].name if fahrbahn else '' }}"
+      - name: Haindlfing Böen
+        unique_id: strassenwetter_haindlfing_boeen
+        icon: mdi:weather-windy
+        unit_of_measurement: km/h
+        device_class: wind_speed
+        state_class: measurement
+        availability: "{{ haindlfing.boeen_kmh | default(none) is number }}"
+        state: "{{ haindlfing.boeen_kmh }}"
+      - name: Haindlfing Temperatur
+        unique_id: strassenwetter_haindlfing_temperatur
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ haindlfing.luft_c | default(none) is number }}"
+        state: "{{ haindlfing.luft_c }}"
+      - name: Allershausen Süd Regen
+        unique_id: strassenwetter_allershausen_regen
+        icon: mdi:weather-pouring
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ allershausen.regen_mm_h | default(none) is number }}"
+        state: "{{ allershausen.regen_mm_h }}"
+      # je Station und Messgröße ein Sensor für die Diagramme
+      - name: Straßenwetter Allershausen S Regen
+        default_entity_id: sensor.strassenwetter_p635_regen
+        unique_id: strassenwetter_p635_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P635', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P635'].regen_mm_h }}"
+      - name: Straßenwetter Leonhardsbuch Regen
+        default_entity_id: sensor.strassenwetter_p534_regen
+        unique_id: strassenwetter_p534_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P534', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P534'].regen_mm_h }}"
+      - name: Straßenwetter Achering Regen
+        default_entity_id: sensor.strassenwetter_p842_regen
+        unique_id: strassenwetter_p842_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P842', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P842'].regen_mm_h }}"
+      - name: Straßenwetter Massenhausen Regen
+        default_entity_id: sensor.strassenwetter_p837_regen
+        unique_id: strassenwetter_p837_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P837', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P837'].regen_mm_h }}"
+      - name: Straßenwetter Haindlfing Regen
+        default_entity_id: sensor.strassenwetter_v103_regen
+        unique_id: strassenwetter_v103_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('V103', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['V103'].regen_mm_h }}"
+      - name: Straßenwetter Fuerholzen S Regen
+        default_entity_id: sensor.strassenwetter_p772_regen
+        unique_id: strassenwetter_p772_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P772', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P772'].regen_mm_h }}"
+      - name: Straßenwetter Allershausen N Regen
+        default_entity_id: sensor.strassenwetter_p634_regen
+        unique_id: strassenwetter_p634_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P634', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P634'].regen_mm_h }}"
+      - name: Straßenwetter AK Neufahrn A92 Regen
+        default_entity_id: sensor.strassenwetter_p838_regen
+        unique_id: strassenwetter_p838_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P838', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P838'].regen_mm_h }}"
+      - name: Straßenwetter Mintraching Regen
+        default_entity_id: sensor.strassenwetter_p733_regen
+        unique_id: strassenwetter_p733_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P733', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P733'].regen_mm_h }}"
+      - name: Straßenwetter Aiterbach Regen
+        default_entity_id: sensor.strassenwetter_p640_regen
+        unique_id: strassenwetter_p640_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P640', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P640'].regen_mm_h }}"
+      - name: Straßenwetter Erlau Regen
+        default_entity_id: sensor.strassenwetter_v620_regen
+        unique_id: strassenwetter_v620_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('V620', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['V620'].regen_mm_h }}"
+      - name: Straßenwetter Eichethof Regen
+        default_entity_id: sensor.strassenwetter_p625_regen
+        unique_id: strassenwetter_p625_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P625', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P625'].regen_mm_h }}"
+      - name: Straßenwetter Echinger See Regen
+        default_entity_id: sensor.strassenwetter_p840_regen
+        unique_id: strassenwetter_p840_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P840', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P840'].regen_mm_h }}"
+      - name: Straßenwetter Paunzhausen Regen
+        default_entity_id: sensor.strassenwetter_p539_regen
+        unique_id: strassenwetter_p539_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P539', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P539'].regen_mm_h }}"
+      - name: Straßenwetter Sünzhausen (Nord) Regen
+        default_entity_id: sensor.strassenwetter_p679_regen
+        unique_id: strassenwetter_p679_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P679', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P679'].regen_mm_h }}"
+      - name: Straßenwetter Giegenhausen Regen
+        default_entity_id: sensor.strassenwetter_p641_regen
+        unique_id: strassenwetter_p641_regen
+        unit_of_measurement: mm/h
+        device_class: precipitation_intensity
+        state_class: measurement
+        availability: "{{ nach_id.get('P641', {}).get('regen_mm_h') is number }}"
+        state: "{{ nach_id['P641'].regen_mm_h }}"
+      - name: Straßenwetter Haindlfing Böen
+        default_entity_id: sensor.strassenwetter_v103_boeen
+        unique_id: strassenwetter_v103_boeen
+        unit_of_measurement: km/h
+        device_class: wind_speed
+        state_class: measurement
+        availability: "{{ nach_id.get('V103', {}).get('boeen_kmh') is number }}"
+        state: "{{ nach_id['V103'].boeen_kmh }}"
+      - name: Straßenwetter Mintraching Böen
+        default_entity_id: sensor.strassenwetter_p733_boeen
+        unique_id: strassenwetter_p733_boeen
+        unit_of_measurement: km/h
+        device_class: wind_speed
+        state_class: measurement
+        availability: "{{ nach_id.get('P733', {}).get('boeen_kmh') is number }}"
+        state: "{{ nach_id['P733'].boeen_kmh }}"
+      - name: Straßenwetter Erlau Böen
+        default_entity_id: sensor.strassenwetter_v620_boeen
+        unique_id: strassenwetter_v620_boeen
+        unit_of_measurement: km/h
+        device_class: wind_speed
+        state_class: measurement
+        availability: "{{ nach_id.get('V620', {}).get('boeen_kmh') is number }}"
+        state: "{{ nach_id['V620'].boeen_kmh }}"
+      - name: Straßenwetter Eichethof Böen
+        default_entity_id: sensor.strassenwetter_p625_boeen
+        unique_id: strassenwetter_p625_boeen
+        unit_of_measurement: km/h
+        device_class: wind_speed
+        state_class: measurement
+        availability: "{{ nach_id.get('P625', {}).get('boeen_kmh') is number }}"
+        state: "{{ nach_id['P625'].boeen_kmh }}"
+      - name: Straßenwetter Weng Luft
+        default_entity_id: sensor.strassenwetter_p730_luft
+        unique_id: strassenwetter_p730_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P730', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P730'].luft_c }}"
+      - name: Straßenwetter Leonhardsbuch Luft
+        default_entity_id: sensor.strassenwetter_p534_luft
+        unique_id: strassenwetter_p534_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P534', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P534'].luft_c }}"
+      - name: Straßenwetter FH Spange Luft
+        default_entity_id: sensor.strassenwetter_p648_luft
+        unique_id: strassenwetter_p648_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P648', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P648'].luft_c }}"
+      - name: Straßenwetter Achering Luft
+        default_entity_id: sensor.strassenwetter_p842_luft
+        unique_id: strassenwetter_p842_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P842', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P842'].luft_c }}"
+      - name: Straßenwetter Haindlfing Luft
+        default_entity_id: sensor.strassenwetter_v103_luft
+        unique_id: strassenwetter_v103_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('V103', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['V103'].luft_c }}"
+      - name: Straßenwetter Fuerholzen S Luft
+        default_entity_id: sensor.strassenwetter_p772_luft
+        unique_id: strassenwetter_p772_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P772', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P772'].luft_c }}"
+      - name: Straßenwetter Allershausen N Luft
+        default_entity_id: sensor.strassenwetter_p634_luft
+        unique_id: strassenwetter_p634_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P634', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P634'].luft_c }}"
+      - name: Straßenwetter AK Neufahrn A92 Luft
+        default_entity_id: sensor.strassenwetter_p838_luft
+        unique_id: strassenwetter_p838_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P838', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P838'].luft_c }}"
+      - name: Straßenwetter Mintraching Luft
+        default_entity_id: sensor.strassenwetter_p733_luft
+        unique_id: strassenwetter_p733_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P733', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P733'].luft_c }}"
+      - name: Straßenwetter Aiterbach Luft
+        default_entity_id: sensor.strassenwetter_p640_luft
+        unique_id: strassenwetter_p640_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P640', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P640'].luft_c }}"
+      - name: Straßenwetter Erlau Luft
+        default_entity_id: sensor.strassenwetter_v620_luft
+        unique_id: strassenwetter_v620_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('V620', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['V620'].luft_c }}"
+      - name: Straßenwetter Eichethof Luft
+        default_entity_id: sensor.strassenwetter_p625_luft
+        unique_id: strassenwetter_p625_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P625', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P625'].luft_c }}"
+      - name: Straßenwetter Lohhof Luft
+        default_entity_id: sensor.strassenwetter_p843_luft
+        unique_id: strassenwetter_p843_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P843', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P843'].luft_c }}"
+      - name: Straßenwetter Echinger See Luft
+        default_entity_id: sensor.strassenwetter_p840_luft
+        unique_id: strassenwetter_p840_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P840', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P840'].luft_c }}"
+      - name: Straßenwetter Paunzhausen Luft
+        default_entity_id: sensor.strassenwetter_p539_luft
+        unique_id: strassenwetter_p539_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P539', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P539'].luft_c }}"
+      - name: Straßenwetter Garching N Luft
+        default_entity_id: sensor.strassenwetter_p751_luft
+        unique_id: strassenwetter_p751_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P751', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P751'].luft_c }}"
+      - name: Straßenwetter Oberschleissheim Luft
+        default_entity_id: sensor.strassenwetter_p844_luft
+        unique_id: strassenwetter_p844_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P844', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P844'].luft_c }}"
+      - name: Straßenwetter Sünzhausen (Nord) Luft
+        default_entity_id: sensor.strassenwetter_p679_luft
+        unique_id: strassenwetter_p679_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P679', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P679'].luft_c }}"
+      - name: Straßenwetter Giegenhausen Luft
+        default_entity_id: sensor.strassenwetter_p641_luft
+        unique_id: strassenwetter_p641_luft
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P641', {}).get('luft_c') is number }}"
+        state: "{{ nach_id['P641'].luft_c }}"
+      - name: Straßenwetter Allershausen S Straße
+        default_entity_id: sensor.strassenwetter_p635_strasse
+        unique_id: strassenwetter_p635_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P635', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P635'].fahrbahn_c }}"
+      - name: Straßenwetter Weng Straße
+        default_entity_id: sensor.strassenwetter_p730_strasse
+        unique_id: strassenwetter_p730_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P730', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P730'].fahrbahn_c }}"
+      - name: Straßenwetter Leonhardsbuch Straße
+        default_entity_id: sensor.strassenwetter_p534_strasse
+        unique_id: strassenwetter_p534_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P534', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P534'].fahrbahn_c }}"
+      - name: Straßenwetter FH Spange Straße
+        default_entity_id: sensor.strassenwetter_p648_strasse
+        unique_id: strassenwetter_p648_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P648', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P648'].fahrbahn_c }}"
+      - name: Straßenwetter Fuerholzen Straße
+        default_entity_id: sensor.strassenwetter_p636_strasse
+        unique_id: strassenwetter_p636_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P636', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P636'].fahrbahn_c }}"
+      - name: Straßenwetter Achering Straße
+        default_entity_id: sensor.strassenwetter_p842_strasse
+        unique_id: strassenwetter_p842_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P842', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P842'].fahrbahn_c }}"
+      - name: Straßenwetter Oberallershausen Straße
+        default_entity_id: sensor.strassenwetter_p536_strasse
+        unique_id: strassenwetter_p536_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P536', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P536'].fahrbahn_c }}"
+      - name: Straßenwetter Freising Straße
+        default_entity_id: sensor.strassenwetter_p647_strasse
+        unique_id: strassenwetter_p647_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P647', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P647'].fahrbahn_c }}"
+      - name: Straßenwetter Massenhausen Straße
+        default_entity_id: sensor.strassenwetter_p837_strasse
+        unique_id: strassenwetter_p837_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P837', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P837'].fahrbahn_c }}"
+      - name: Straßenwetter Haindlfing Straße
+        default_entity_id: sensor.strassenwetter_v103_strasse
+        unique_id: strassenwetter_v103_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('V103', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['V103'].fahrbahn_c }}"
+      - name: Straßenwetter Fuerholzen S Straße
+        default_entity_id: sensor.strassenwetter_p772_strasse
+        unique_id: strassenwetter_p772_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P772', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P772'].fahrbahn_c }}"
+      - name: Straßenwetter AK Neufahrn A92 Straße
+        default_entity_id: sensor.strassenwetter_p838_strasse
+        unique_id: strassenwetter_p838_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P838', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P838'].fahrbahn_c }}"
+      - name: Straßenwetter Mintraching Straße
+        default_entity_id: sensor.strassenwetter_p733_strasse
+        unique_id: strassenwetter_p733_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P733', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P733'].fahrbahn_c }}"
+      - name: Straßenwetter Aiterbach Straße
+        default_entity_id: sensor.strassenwetter_p640_strasse
+        unique_id: strassenwetter_p640_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P640', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P640'].fahrbahn_c }}"
+      - name: Straßenwetter Erlau Straße
+        default_entity_id: sensor.strassenwetter_v620_strasse
+        unique_id: strassenwetter_v620_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('V620', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['V620'].fahrbahn_c }}"
+      - name: Straßenwetter Eichethof Straße
+        default_entity_id: sensor.strassenwetter_p625_strasse
+        unique_id: strassenwetter_p625_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P625', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P625'].fahrbahn_c }}"
+      - name: Straßenwetter Lohhof Straße
+        default_entity_id: sensor.strassenwetter_p843_strasse
+        unique_id: strassenwetter_p843_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P843', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P843'].fahrbahn_c }}"
+      - name: Straßenwetter Echinger See Straße
+        default_entity_id: sensor.strassenwetter_p840_strasse
+        unique_id: strassenwetter_p840_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P840', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P840'].fahrbahn_c }}"
+      - name: Straßenwetter Paunzhausen Straße
+        default_entity_id: sensor.strassenwetter_p539_strasse
+        unique_id: strassenwetter_p539_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P539', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P539'].fahrbahn_c }}"
+      - name: Straßenwetter Pfaffenhofen Straße
+        default_entity_id: sensor.strassenwetter_p633_strasse
+        unique_id: strassenwetter_p633_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P633', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P633'].fahrbahn_c }}"
+      - name: Straßenwetter Garching N Straße
+        default_entity_id: sensor.strassenwetter_p751_strasse
+        unique_id: strassenwetter_p751_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P751', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P751'].fahrbahn_c }}"
+      - name: Straßenwetter Sünzhausen (Nord) Straße
+        default_entity_id: sensor.strassenwetter_p679_strasse
+        unique_id: strassenwetter_p679_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P679', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P679'].fahrbahn_c }}"
+      - name: Straßenwetter Giegenhausen Straße
+        default_entity_id: sensor.strassenwetter_p641_strasse
+        unique_id: strassenwetter_p641_strasse
+        unit_of_measurement: °C
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ nach_id.get('P641', {}).get('fahrbahn_c') is number }}"
+        state: "{{ nach_id['P641'].fahrbahn_c }}"
