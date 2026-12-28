@@ -76,7 +76,7 @@ Für alle, die am Projekt weiterarbeiten. Was der Wächter kann, steht in der [R
 * `kopie/`: Startprogramm für den Parallelbetrieb auf dem Pi (`/config/waechter_kopie`), sendet nichts, liest den laufenden Wächter nur. Vergleich in `protokoll/vergleich.csv`, `--stand` und `--probe`. Ende: Paketdatei löschen, YAML neu laden.
 * Webseiten-Prüfung vom Pi aus (Michael 27.12.): `helpers.pruefe_webseite` liest nach jedem Lauf die öffentliche status.json. Älter als 45 min oder nicht ladbar, und das seit 20 min: Nachricht nur an `ha_notify_service` mit Grund (`github_upload` gibt ihn jetzt zurück), alle 6 h, danach „wieder aktuell“. Sind GitHub und Webseite beide unerreichbar, fehlt das eigene Internet, das meldet healthchecks.io. In der Test-Kopie ohne Wirkung (kein Upload).
 * Böen-Lernen (Michael 27.12.): Open-Meteo nennt den Höchstwert der Stunde, verglichen wurde bisher die 10-Minuten-Böe. Neue Tabelle `boeen_std` mit `wind_gust_speed_60`, alte Werte zählen nicht mehr. Tabelle `messung` ist unverändert, damit der Rückweg auf v2.9.6 geht.
-* Tests: `test_v300.py` (23), `test_kopie.py` (3), `test_selbstkontrolle.py` (25), `test_webseite.py` (10), `test_rueckmeldung.py` (6), `test_strasse.py` (8), gesamt 199.
+* Tests: `test_v300.py` (23), `test_kopie.py` (3), `test_selbstkontrolle.py` (25), `test_webseite.py` (11), `test_rueckmeldung.py` (6), `test_strasse.py` (8), gesamt 200.
 
 ### Teil von v3.0.0: Alarm-Sicherheit (vorher als v2.9.7 vorbereitet)
 * Entwarnung: erst nach 3 ruhigen Läufen (20 min) und nur, wenn mindestens 5 Punkte vollständige Daten haben. Vorher löste ein Datenausfall während ROT eine ENTWARNUNG aus. Im Testmodus weiter sofort.

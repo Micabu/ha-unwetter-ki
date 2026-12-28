@@ -273,7 +273,7 @@ def _anmelden(cfg, person, art, code, vorname):
     gruppe = get_tg_invite(cfg)
     return (f"✅ <b>{'Angemeldet' if neu else 'Sie sind schon angemeldet'} ({NAME[art]})</b>\n{probe}\n\n"
             f"Kein Ton? Bitte die Schritte auf der Seite prüfen und hier <b>Test</b> schreiben:\n{SEITE}\n\n"
-            + (f"Alle Infos und die Entwarnung kommen in unserer Gruppe: {gruppe}\n\n" if gruppe else "")
+            + (f"Alle Infos und die Entwarnung kommen in unserem Kanal: {gruppe}\n\n" if gruppe else "")
             + "Abmelden: <b>Stopp</b>.\n<i>Fehlwarnungen sind möglich. Beachten Sie immer auch die amtlichen Warnungen (DWD, NINA).</i>")
 
 
