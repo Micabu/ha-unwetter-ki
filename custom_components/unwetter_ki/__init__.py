@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.event import async_track_time_interval, async_track_time_change
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
-from . import anmeldung, ki_modell, waechter, sparten, helpers
+from . import anmeldung, ki_modell, waechter, sparten, strasse, helpers
 from .database import log_live_observation
 from .helpers import daten_pfad, migriere_daten, sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback, lern_archiv_fortschreiben, test_cfg
 
@@ -715,6 +715,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     if max(radar_mm.values(), default=0.0) >= 5.0:
         max_1h = max(max_1h, nc60)
     nc_gelb = nc60 >= 0.6 * settings["regen_1h_alarm"]
+    # v3.0.0 (Michael 28.12.): DWD-Straßenstationen bis 15 km, vorerst nur Anzeige und Archiv. Ampel, Alarm und Lernen bleiben unberührt
+    strassen = strasse.bewerte(strasse.hole(lat, lon), max(radar_mm.values(), default=0.0), settings["regen_1h_alarm"], settings["sturm_hinweis"])
     # v2.9.1 (Testplan T14): künstliche Lage nur im Testmodus; Archive/Lernen bekommen sie nicht
     testmodus = bool(settings.get("testmodus", False))
     test_lage = settings.get("test_lage", "Keine") if testmodus else "Keine"
@@ -905,6 +907,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
 
     pegel_region, nachbar_warnungen = _get_hydro_und_umkreis(lat, lon)
     plausi = _plausi(station, orte_erg.get(cfg_entry[CONF_ORT], {}), radar_ok, radar_mm, len(orte_erg))
+    plausi["pruefungen"].append({"check": "Straßenstationen", "stufe": "GRUEN", "text": f"{strassen['anzahl']} Straßenstationen im Umkreis liefern Werte" if strassen["anzahl"]
+                                 else "Straßenstationen gerade nicht abrufbar (nur Zusatzquelle)"})
     if orte_erg and not daten_ok:
         plausi["pruefungen"].append({"check": "Ersatzbetrieb", "stufe": "GELB", "text": "Hauptwetterdienst gestört, Ersatzdaten vom DWD: Boden zuletzt bekannter Wert, Gewitterenergie fehlt"})
         plausi["stufe"] = max((x["stufe"] for x in plausi["pruefungen"]), key=STUFEN.index)
@@ -954,7 +958,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "3.0.0", "testmodus": testmodus,
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": "ok" in modell_status.values(), "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
-        "radar_vorschau": radar_vorschau,
+        "radar_vorschau": radar_vorschau, "strassen": strassen,
         # v2.9.0: was die KI in den einzelnen Sparten gelernt hat (Webseite/Lern-Archiv)
         "sparten_lernen": {"text": sp_lern.get("text"), "stand": sp_lern.get("stand"), "korrektur": sp_korr, "waldbrand_dwd": wb_dwd,
                            "waldbrand_ausgleich": (sp_lern.get("waldbrand") or {}).get("ausgleich", 0), "pegel": sp_lern.get("pegel") or {},
@@ -976,6 +980,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                                  "vertrauen": bew["vertrauen_pct"], "analog": analog.get("anteil_pct"), "hochgestuft": hochgestuft})
     except Exception as err:
         _LOGGER.error("Wächter-Archiv: %s", err)
+    try: strasse.archiviere(strassen, waechter.ARCHIV_DB)
+    except Exception as err: _LOGGER.error("Straßenwetter-Archiv: %s", err)
     try:  # v2.9.0: Pegel + Glätte/Waldbrand (eigen vs. DWD) fürs Sparten-Lernen archivieren
         sparten.archiviere(pegel_region, {sparten.GLAETTE: (sparten.STUFEN.index(glatt_eigen), None if dwd_glaette is None else (3 if dwd_gl else (1 if dwd_glatt_gelb else 0))),
                                           "waldbrand": (wb_st, wb_dwd)})

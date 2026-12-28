@@ -73,7 +73,7 @@ def vorbereiten(daten):
     # Code mit eigenen Pfaden erzeugen und prüfen, dass kein Live-Pfad übrig ist
     ziel = os.path.join(daten, "code", "unwetter_ki")
     os.makedirs(ziel, exist_ok=True)
-    for fn in ("__init__.py", "anmeldung.py", "const.py", "database.py", "helpers.py", "ki_modell.py", "rueckmeldung.py", "sparten.py", "waechter.py"):
+    for fn in ("__init__.py", "anmeldung.py", "const.py", "database.py", "helpers.py", "ki_modell.py", "rueckmeldung.py", "sparten.py", "strasse.py", "waechter.py"):
         with open(os.path.join(QUELLE, fn), encoding="utf-8") as f:
             text = f.read()
         text = text.replace("/config/.storage", store).replace("/config/unwetter_ki_daten", lern)
@@ -230,6 +230,34 @@ def stand():
     print(f"Dauer im Mittel {sum(int(x['sekunden']) for x in r) / len(r):.0f} s, längster Lauf {max(int(x['sekunden']) for x in r)} s")
     for x in [x for x in r if x["gleich"] == "NEIN" or x["fehler"]][-8:]:
         print(f"{x['zeit']} Original {x['live']} / Kopie {x['kopie']}: {(x['fehler'] or x['begruendung_kopie'])[:110]}")
+    strassenstand(r)
+
+
+def strassenstand(r):
+    """Straßenstationen: gesammelte Werte und Abgleich der letzten ROT-Phasen beider Wächter mit den Messungen."""
+    sys.path.insert(0, QUELLE)
+    import strasse
+    pfad = os.path.join(DATEN, "lernen", "pruef_archiv.db")
+    try:
+        con = sqlite3.connect(f"file:{pfad}?mode=ro", uri=True, timeout=20)
+        n, ab, regen, boeen, hinweise = con.execute("SELECT COUNT(*), MIN(zeit), MAX(regen), MAX(boeen), SUM(hinweis != '') FROM strasse").fetchone()
+        con.close()
+    except sqlite3.OperationalError:
+        return print("Straßenstationen: noch keine Werte")
+    zahl = lambda v, e: "keine Werte" if v is None else f"{v:g} {e}"
+    print(f"Straßenstationen: {n} Messzeiten seit {(ab or '').replace('T', ' ')}, höchstens {zahl(regen, 'mm/h')} und {zahl(boeen, 'km/h')}, {hinweise or 0} Hinweise")
+    for wer, spalte in (("Original", "live"), ("Kopie", "kopie")):
+        phasen = []
+        for x in r:
+            t = datetime.strptime(x["zeit"], "%Y-%m-%d %H:%M")
+            if x[spalte] == "ROT":
+                if phasen and t - phasen[-1][1] <= timedelta(minutes=65):
+                    phasen[-1][1] = t
+                else:
+                    phasen.append([t, t])
+        for a, b in phasen[-3:]:
+            e = strasse.abgleich(a, b, pfad)
+            print(f"ROT {wer} {a:%d.%m. %H:%M} bis {b:%H:%M}: {e['urteil']} (gemessen {zahl(e['regen'], 'mm/h')}, {zahl(e['boeen'], 'km/h')})")
 
 
 def main():
