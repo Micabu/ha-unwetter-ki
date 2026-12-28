@@ -40,7 +40,7 @@ class TestStrasse(unittest.TestCase):
         rufe = []
         def weg(url, timeout=None):
             rufe.append(timeout); raise requests.ConnectTimeout("weg")
-        with mock.patch.object(S.requests, "get", weg), self.assertLogs(S._LOGGER, "WARNING"):
+        with mock.patch.object(requests, "get", weg), self.assertLogs(S._LOGGER, "WARNING"):
             self.assertEqual(S.hole(*ORT), [])
         self.assertEqual(len(rufe), 2)
         self.assertTrue(all(t and t <= 10 for t in rufe))
@@ -51,7 +51,7 @@ class TestStrasse(unittest.TestCase):
         def get(url, timeout=None):
             if "DWFN" in url: raise requests.ConnectionError("weg")
             return mock.Mock(content=NB, raise_for_status=lambda: None)
-        with mock.patch.object(S.requests, "get", get), mock.patch.object(S, "ALTER_MAX_MIN", 1e9), self.assertLogs(S._LOGGER, "WARNING"):
+        with mock.patch.object(requests, "get", get), mock.patch.object(S, "ALTER_MAX_MIN", 1e9), self.assertLogs(S._LOGGER, "WARNING"):
             n = S.hole(*ORT)
             self.assertIn("V103", [x["id"] for x in n])
             self.assertEqual({x["paket"] for x in n}, {"strasse"})

@@ -5,7 +5,6 @@ Nur Standardbibliothek + requests. Vorerst nur Anzeige und Archiv: kein Einfluss
 import json, logging, math, re, sqlite3, sys
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-import requests
 
 _LOGGER = logging.getLogger(__name__)
 TZ = ZoneInfo("Europe/Berlin")
@@ -136,6 +135,7 @@ def nahe_stationen(saetze, lat, lon, jetzt=None):
 
 def hole(lat, lon, timeout=10):
     """Aktuelle Stationen im Umkreis. Fällt eine Datei aus, zählt die andere; ohne Daten leere Liste."""
+    import requests  # erst hier: --stand läuft auch im SSH-Terminal, dort fehlt requests
     aus = []
     for fn, paket in zip(DATEIEN, PAKETE):
         try:

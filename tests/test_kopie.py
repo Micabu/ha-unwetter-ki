@@ -89,6 +89,18 @@ class TestKopie(unittest.TestCase):
         self.assertEqual(n.count("STURM- & ORKAN-ALARM"), 1)                      # Alarm-Zustand der Kopie bleibt erhalten
         self.assertIn("Ampel gleich: 0 von 2", self.start("--stand").stdout)
 
+    def test_stand_ohne_requests(self):
+        """Michael ruft --stand im SSH-Terminal auf, dort gibt es kein requests."""
+        r = self.start(); self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+        zeit = list(csv.DictReader(open(f"{ORT}/protokoll/vergleich.csv", encoding="utf-8"), delimiter=";"))[0]["zeit"].replace(" ", "T")
+        con = sqlite3.connect(f"{ORT}/daten/lernen/pruef_archiv.db")
+        con.execute("CREATE TABLE IF NOT EXISTS strasse (zeit TEXT PRIMARY KEY, regen REAL, boeen REAL, anzahl INTEGER, werte TEXT, hinweis TEXT)")
+        con.execute("INSERT OR REPLACE INTO strasse VALUES (?, 0.4, 90, 27, '{}', '')", (zeit,)); con.commit(); con.close()
+        code = "import sys, runpy; sys.modules['requests'] = None; sys.argv = ['kopie_lauf.py', '--stand']; runpy.run_path('%s/kopie_lauf.py', run_name='__main__')" % ORT
+        r = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+        self.assertIn("Straßenstationen: 1 Messzeiten", r.stdout); self.assertRegex(r.stdout, "ROT Kopie .*: bestätigt")
+
     def test_probe_aendert_vergleich_nicht(self):
         soll = {"normal": "Ersatz 0", "open-meteo": "Ersatz 9", "heimatpunkt": "Punkte 8", "alles": "KEINE WETTERDATEN"}
         for art, text in soll.items():
