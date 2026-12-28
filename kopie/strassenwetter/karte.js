@@ -93,11 +93,16 @@ class StrassenwetterKarte extends HTMLElement {
     this.L = L;
     const mitte = [this.config.latitude, this.config.longitude];
     this.map = L.map(this.feld, { scrollWheelZoom: false }).setView(mitte, 11);
-    L.tileLayer("https://basemaps." + "cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", { maxZoom: 19, attribution: "© OpenStreetMap, © CARTO, Messwerte: Deutscher Wetterdienst" }).addTo(this.map);
+    L.tileLayer("https://sgx." + "geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_grau/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png", { maxZoom: 18, attribution: "© GeoBasis-DE / BKG (2026) CC BY 4.0, Messwerte: Deutscher Wetterdienst" }).addTo(this.map);
     L.circle(mitte, { radius: 15000, color: "#8e8e93", weight: 1, dashArray: "6 6", fill: false, interactive: false }).addTo(this.map);
     L.circleMarker(mitte, { radius: 7, color: "#fff", weight: 2, fillColor: "#ff2d95", fillOpacity: 1 }).bindTooltip("Sünzhausen").addTo(this.map);
-    this.map.fitBounds(L.latLng(mitte).toBounds(31000));
-    this.beobachter = new ResizeObserver(() => this.map.invalidateSize());
+    // Ausschnitt erst wählen, wenn die Karte sichtbar ist: ohne Breite würde Leaflet die ganze Welt zeigen
+    this.beobachter = new ResizeObserver(() => {
+      this.map.invalidateSize();
+      if (this.eingepasst || this.feld.clientWidth < 50 || this.feld.clientHeight < 50) return;
+      this.eingepasst = true;
+      this.map.fitBounds(L.latLng(mitte).toBounds(31000), { animate: false });
+    });
     this.beobachter.observe(this.feld);
     if (this.stationen) this.male();
   }
