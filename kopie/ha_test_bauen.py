@@ -11,7 +11,7 @@ ERSETZEN = (("/config/.storage/", "/config/waechter_kopie/daten_ha/storage/"), (
 neu = ZIEL + "_neu"
 shutil.rmtree(neu, ignore_errors=True)
 shutil.copytree(TEST, neu, ignore=shutil.ignore_patterns("__pycache__"))
-for fn in ("anmeldung.py", "const.py", "helpers.py", "teilnehmer.py"):
+for fn in ("anmeldung.py", "const.py", "helpers.py", "rueckmeldung.py", "teilnehmer.py"):
     with open(os.path.join(QUELLE, fn), encoding="utf-8") as f:
         text = f.read()
     for a, b in ERSETZEN:

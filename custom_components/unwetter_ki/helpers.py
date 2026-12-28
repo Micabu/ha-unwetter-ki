@@ -3,7 +3,7 @@ import logging, base64, json, os, re, time, tempfile, shutil, threading
 from datetime import datetime, timedelta
 import requests
 from .const import DATEN_DIR, DATEN_DATEIEN, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, CONF_ORT, CONF_TG_MENTIONS, CONF_HA_NOTIFY, CONF_TG_TEST_CHAT, CONF_BARK_KEYS, CONF_NTFY_TOPIC
-from . import anmeldung
+from . import anmeldung, rueckmeldung
 
 _LOGGER = logging.getLogger(__name__)
 TG_BASE = "https://" + "api.tele" + "gram.org/bot"
@@ -305,6 +305,7 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, rad
             kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
             mentions = (cfg.get(CONF_TG_MENTIONS) or "").strip()
             ok = sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – DAUERT AN' if leise else ''}</b>\n{begr}\n{mod_txt}\n<i>ℹ️ {HINWEIS}</i>{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb, leise=leise)
+            if pfx == "ki": rueckmeldung.merke_alarm(ts_tag, typ, r3h, boeen)
             # v3.0.0: Nur die erste Telegram-Nachricht hat einen Ton, und der Weckruf kommt ganz zuletzt: jede spätere Nachricht mit Ton bricht ihn am iPhone ab
             if ok is False: pass  # Telegram gestört: den Weckruf nicht aufhalten, die Hinweise kommen beim Nachholen
             elif typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!", leise=True)
@@ -377,7 +378,7 @@ def _poll_telegram(cfg, warten=1):
     """Gibt zurück: True = jemand schreibt gerade mit dem Bot, False = ruhig, None = beim ersten Mal ruhig oder Störung."""
     tok, aktiv = cfg.get(CONF_TG_TOKEN), False
     if not tok: return None
-    off_f, ev_f = "/config/.storage/unwetter_ki_tg_offset.json", os.path.join(DATEN_DIR, "gelernte_ereignisse.json")
+    off_f = "/config/.storage/unwetter_ki_tg_offset.json"
     try: offset = json.load(open(off_f)).get("offset", 0)
     except Exception: offset = 0
     try:
@@ -398,28 +399,20 @@ def _poll_telegram(cfg, warten=1):
                     requests.post(f"{TG_BASE}{tok}/editMessageText", json={"chat_id": msg["chat"]["id"], "message_id": msg["message_id"], "text": text, **({"reply_markup": knoepfe} if knoepfe else {})}, timeout=5)
                 continue
             if not data.startswith(("ki_treffer_", "ki_fehlalarm_", "ki_test_")): continue
-            is_test = data.startswith("ki_test_")
-            is_hit = "treffer_" in data
-            ts_str = data.rsplit("_", 1)[-1]
-            status_lbl = ("🧪 Test: Treffer quittiert" if is_hit else "🧪 Test: Fehlalarm quittiert") if is_test else ("✅ Gespeichert: Echter Treffer (KI lernt)" if is_hit else "❌ Gespeichert: Fehlalarm (Negativ-Label)")
-            if not is_test:
-                with EVENTS_LOCK:
-                    try: evs = json.load(open(daten_pfad("gelernte_ereignisse.json"), encoding="utf-8"))
-                    except Exception: evs = []
-                    dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M")
-                    s_new, e_new = (dt - timedelta(hours=6)).strftime("%Y-%m-%d %H:%M"), (dt + timedelta(hours=6)).strftime("%Y-%m-%d %H:%M")
-                    evs = [e for e in evs if not (e[0] <= ts_str <= e[1])]
-                    if is_hit: evs.append([s_new, e_new])
-                    _atomic_json_write(ev_f, evs)
-                from . import trainer
-                trainer.run_pipeline_in_background()
-            requests.post(f"{TG_BASE}{tok}/answerCallbackQuery", json={"callback_query_id": cb_id, "text": status_lbl}, timeout=5)
-            if msg.get("chat", {}).get("id") and msg.get("message_id"):
-                requests.post(f"{TG_BASE}{tok}/editMessageReplyMarkup", json={"chat_id": msg["chat"]["id"], "message_id": msg["message_id"], "reply_markup": {"inline_keyboard": [[{"text": status_lbl, "callback_data": "done"}]]}}, timeout=5)
+            if data.startswith("ki_test_"):
+                text = "🧪 Test: " + ("Treffer" if "treffer_" in data else "Fehlalarm") + " quittiert"
+                knoepfe = {"inline_keyboard": [[{"text": text, "callback_data": "done"}]]}
+            else:
+                text, knoepfe = rueckmeldung.stimme((cb.get("from") or {}).get("id"), (msg.get("chat") or {}).get("id"), cfg.get(CONF_TG_CHAT), data)
+            requests.post(f"{TG_BASE}{tok}/answerCallbackQuery", json={"callback_query_id": cb_id, "text": text}, timeout=5)
+            if knoepfe and msg.get("chat", {}).get("id") and msg.get("message_id"):
+                requests.post(f"{TG_BASE}{tok}/editMessageReplyMarkup", json={"chat_id": msg["chat"]["id"], "message_id": msg["message_id"], "reply_markup": knoepfe}, timeout=5)
         _atomic_json_write(off_f, {"offset": offset})
         return True if aktiv else False if warten > 1 else None
     except Exception as err:
         _LOGGER.debug("Telegram Poll Hinweis: %s", str(err).replace(str(tok), "***"))
+        # Eine fehlerhafte Nachricht nicht endlos wiederholen, sonst kommen keine Anmeldungen mehr an
+        _atomic_json_write(off_f, {"offset": offset})
         return None
 
 # --- v2.7.4: Lern-Archiv (ein Eintrag pro Tag, für die Webseite) ---

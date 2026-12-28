@@ -19,7 +19,7 @@ L2-regularisierte logistische Regression mit Klassengewichten, Blockweise kreuzv
 - **🌊 Flut (AUC 0.76, Stand 21.12.2026):** Regen 1 h / 3 h / 24 h, Bodenfeuchte, Abflussindex.
 - **💨 Sturm (AUC 0.93):** Spitzenböen, 3-h-Druckabfall, Regen 3 h.
 - **🧊 Hagel (AUC 0.86):** konvektive Regenspitze (April–September), Druckabfall, Bodenfeuchte.
-- **Lernen:** Neutraining aller drei Modelle täglich 03:00 Uhr (Schalter „KI-Auto-Lernmodus“) und nach Telegram-Rückmeldung (`✅ Treffer` / `❌ Fehlalarm`). Schwellen werden innerhalb fester Grenzen nachjustiert und sind einzeln sperrbar.
+- **Lernen:** Neutraining aller drei Modelle täglich 03:00 Uhr (Schalter „KI-Auto-Lernmodus“). Telegram-Rückmeldungen (`✅ Treffer` / `❌ Fehlalarm`) werden als Stimmen gesammelt und verändern das Lernen nicht direkt. Schwellen werden innerhalb fester Grenzen nachjustiert und sind einzeln sperrbar.
 
 ### 3. Regeln und Ampel
 - **ROT:** Regen ≥ 20 mm/h oder ≥ 28 mm/3 h (bei vollem, gefrorenem oder verkrustetem Boden 12 / 18 mm), Dauerregen ≥ 45 mm/24 h bei vollem Boden, Böen ≥ 85 km/h, Hagel (CAPE ≥ 1.500 J/kg + Regen), Glatteis, passende DWD-Warnungen.
