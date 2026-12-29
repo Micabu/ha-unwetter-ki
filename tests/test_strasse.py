@@ -21,7 +21,7 @@ def st(name, regen=None, boeen=None, km=7.0):
 class TestStrasse(unittest.TestCase):
     def test_echte_dateien(self):
         n = S.nahe_stationen(S.lies_bufr(FN) + S.lies_bufr(NB), *ORT, jetzt=JETZT)
-        self.assertEqual(len(n), 27)
+        self.assertEqual(len(n), 25)                                     # 27 im Umkreis, zwei davon ohne jeden Messwert
         h = next(x for x in n if x["id"] == "V103")
         self.assertEqual((h["name"], h["km"], h["zeit"], h["boeen_kmh"], h["wind_kmh"], h["luft_c"], h["regen_mm_h"]), ("Haindlfing", 6.9, "2026-12-28T10:45", 55.4, 35.3, 6.2, 0.0))
         self.assertEqual((n[0]["id"], n[0]["fahrbahn_c"], n[0]["luft_c"], n[0]["boeen_kmh"]), ("P635", 6.9, None, None))
@@ -30,6 +30,14 @@ class TestStrasse(unittest.TestCase):
 
     def test_alte_messung_zaehlt_nicht(self):
         self.assertEqual(S.nahe_stationen(S.lies_bufr(NB), *ORT, jetzt=JETZT + timedelta(minutes=60)), [])
+
+    def test_leere_messwerte_zaehlen_nicht(self):
+        """DWD-Störung ab 28.12.2026 16:15: Autobahn-Stationen kommen mit Standort und frischer Zeit, aber ohne einen Messwert."""
+        fn = S.lies_bufr(FN)
+        for s in fn:
+            for k in ("luft_k", "fahrbahn_k", "wind_ms", "regen_kg_m2_s", "boeen_ms"): s[k] = [None]
+        self.assertEqual(S.nahe_stationen(fn, *ORT, jetzt=JETZT), [])
+        self.assertEqual(len(S.nahe_stationen(fn + S.lies_bufr(NB), *ORT, jetzt=JETZT)), 5)
 
     def test_kaputte_dateien(self):
         for d in (b"", b"<html>", FN[:5000], b"BUFR" + bytes(40), NB.replace(bytes([0xC7, 102]), bytes([0xC7, 103]), 1)):

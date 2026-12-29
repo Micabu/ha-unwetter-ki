@@ -14,6 +14,7 @@ PAKETE = ("autobahn", "strasse")                       # Inhalt der beiden Datei
 STRASSEN = {"V103": "FS 9"}                            # laut DWD-Stationsliste, fehlt in der Messdatei
 UMKREIS_KM, ALTER_MAX_MIN = 15.0, 45
 NAMEN = {"P679": "Sünzhausen (Nord)"}                   # gleichnamiger Ort 14,5 km nördlich, nicht unser Ort
+MESSWERTE = ("luft_c", "fahrbahn_c", "wind_kmh", "regen_mm_h", "boeen_kmh")
 REGEN_MAX, BOEEN_MAX = 150.0, 250.0                    # darüber ist es ein Messfehler
 
 # ---------------------------------------------------------------- BUFR lesen
@@ -130,6 +131,8 @@ def nahe_stationen(saetze, lat, lon, jetzt=None):
                     "wind_kmh": None if e["wind_ms"] is None else round(e["wind_ms"] * 3.6, 1),
                     "regen_mm_h": regen if regen is None or regen <= REGEN_MAX else None,
                     "boeen_kmh": boeen if boeen is None or boeen <= BOEEN_MAX else None})
+    # Stationen ganz ohne Messwert zählen nicht: der DWD lieferte ab 28.12.2026 16:15 leere Autobahn-Stationen (Standort ja, Werte nein)
+    aus = [x for x in aus if any(x[k] is not None for k in MESSWERTE)]
     return sorted(aus, key=lambda x: x["km"])
 
 
