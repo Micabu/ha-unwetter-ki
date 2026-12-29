@@ -1,0 +1,40 @@
+# Meldet nur an Michael, wenn der DWD keine Straßenwerte liefert: einmal nach 1 Stunde, dann täglich ab 9 Uhr, zuletzt Entwarnung.
+input_text:
+  strassenwetter_gemeldet:
+    name: Straßenwetter zuletzt gemeldet
+    icon: mdi:message-check-outline
+template:
+  - sensor:
+      - name: Straßenwetter Störung
+        unique_id: strassenwetter_stoerung
+        default_entity_id: sensor.strassenwetter_stoerung
+        icon: mdi:road-variant
+        state: >-
+          {% set da = (state_attr('sensor.strassenwetter_stationen', 'stationen') or []) | map(attribute='paket') | list %}
+          {{ 'keine' if 'autobahn' in da and 'strasse' in da else 'Autobahnen' if 'strasse' in da else 'übrige Straßen' if 'autobahn' in da else 'alle Straßen' }}
+automation:
+  - id: strassenwetter_melder
+    alias: Straßenwetter Störung melden
+    mode: single
+    triggers:
+      - {trigger: time_pattern, minutes: "/10"}
+    conditions:
+      - "{{ has_value('sensor.strassenwetter_stoerung') and now() - states.sensor.strassenwetter_stoerung.last_changed >= timedelta(minutes=60) }}"
+      - >-
+        {% set neu = states('sensor.strassenwetter_stoerung') %}
+        {% set alt = states('input_text.strassenwetter_gemeldet') if has_value('input_text.strassenwetter_gemeldet') else 'keine' %}
+        {% set zuletzt = this.attributes.last_triggered %}
+        {{ neu != (alt or 'keine') or (neu != 'keine' and now().hour == 9 and (not zuletzt or now() - zuletzt > timedelta(hours=12))) }}
+    actions:
+      - variables:
+          neu: "{{ states('sensor.strassenwetter_stoerung') }}"
+          alt: "{{ states('input_text.strassenwetter_gemeldet') }}"
+      - action: input_text.set_value
+        target: {entity_id: input_text.strassenwetter_gemeldet}
+        data: {value: "{{ neu }}"}
+      - action: notify.mobile_app_michaels_iphone_2
+        data:
+          title: "{{ '✅ Straßenwetter wieder da' if neu == 'keine' else 'ℹ️ Straßenwetter fehlt noch immer' if neu == alt else 'ℹ️ Straßenwetter fehlt' }}"
+          message: >-
+            {{ 'Alle Straßenstationen liefern wieder Werte.' if neu == 'keine' else
+            'Seit über einer Stunde kommen keine Messwerte an (betroffen: ' ~ neu ~ '). Du musst nichts tun. Ampel und Alarm sind nicht betroffen.' }}
