@@ -142,7 +142,7 @@ def _untergrund(s, fahrbahn):
         if tiefe is None:
             break
         c = _celsius(k)
-        if c is None or fahrbahn is not None and (abs(c - fahrbahn) > 25 or c == -0.1 and abs(fahrbahn) > 5):
+        if c is None or fahrbahn is not None and (abs(c - fahrbahn) > 25 or c == -0.1 and abs(fahrbahn) > 2):
             continue
         aus.setdefault("flach" if tiefe == 0.05 else "tief", c)
     return aus.get("flach"), aus.get("tief")

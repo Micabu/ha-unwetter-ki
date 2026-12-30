@@ -23,7 +23,8 @@ template:
           film: "{{ alle | selectattr('wasserfilm_mm', 'is_number') | sort(attribute='wasserfilm_mm', reverse=true) | list }}"
           feucht: "{{ alle | selectattr('feuchte', 'is_number') | sort(attribute='feuchte', reverse=true) | list }}"
           luft: "{{ alle | selectattr('luft_c', 'is_number') | sort(attribute='luft_c') | list }}"
-          sicht: "{{ alle | selectattr('sicht_m', 'is_number') | sort(attribute='sicht_m') | list }}"
+          # 1000 und 2000 m sind das Messende älterer Geräte (Achering, Lohhof), keine schlechte Sicht
+          sicht: "{{ alle | selectattr('sicht_m', 'is_number') | rejectattr('sicht_m', 'in', [1000, 2000]) | sort(attribute='sicht_m') | list }}"
           belag: "{{ alle | selectattr('zustand', 'string') | list }}"
           schlimmster: "{{ ['Glatteis', 'Eis', 'Schnee', 'Reif', 'nass', 'nicht trocken', 'feucht', 'trocken'] | select('in', belag | map(attribute='zustand') | list) | first | default('') }}"
           nach_id: "{{ dict(zip(alle | map(attribute='id') | list, alle)) }}"

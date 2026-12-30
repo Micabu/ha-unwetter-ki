@@ -38,6 +38,11 @@ class TestStrasse(unittest.TestCase):
         self.assertIsNone(n["P647"]["untergrund_c"])                     # defekter Fühler mit 33,9 °C
         self.assertIsNone(n["P844"]["zustand"])                          # kein Fahrbahnfühler
 
+    def test_untergrund_platzhalter(self):
+        """Lohhof 30.12.2026: -0,1 °C bei 4,6 °C Fahrbahn ist ein defekter Fühler, bei Frost ist der Wert echt."""
+        s = {"tiefe": [0.05, None], "untergrund_k": [273.05]}
+        self.assertEqual((S._untergrund(s, 4.6), S._untergrund(s, 0.5)), ((None, None), (-0.1, None)))
+
     def test_niederschlagsart(self):
         alt = {0: "keiner", 50: "Niesel", 61: "Regen", 65: "gefrierender Regen", 67: "Schneeregen", 71: "Schnee", 89: "Hagel", 40: "Niederschlag", None: None}
         for v, text in alt.items():
