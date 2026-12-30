@@ -7,6 +7,7 @@ Entstanden ist sie für Sünzhausen bei Freising, die Webseite dazu: [suenzhause
 > Privates Projekt ohne Gewähr. Fehlalarme und verpasste Warnungen sind möglich. Es ersetzt keine amtlichen Warnungen (DWD WarnWetter, NINA, Hochwassernachrichtendienst Bayern). Bei Gefahr: 112.
 
 ## Neu in v3.0.0
+- **Vorschläge und Kritik** der Besucher über den Telegram-Bot, ohne Namen gespeichert, mit eigener Dashboard-Ansicht (Gerät „Ideenkasten“).
 - **Lauter Alarm** auch bei stummem Handy: Bark (iPhone) und ntfy (Android), mit Selbst-Anmeldung über den Telegram-Bot, Probealarm und Verwaltung im Gerät „Alarm-Teilnehmer“.
 - **Weniger unnötiges Rot:** Der 15-km-Ring ergibt höchstens Gelb. Einfache DWD-Sturmböen und Gewitter sind Gelb. Schneefall gilt nicht mehr als Glatteis.
 - **Keine falsche Entwarnung:** erst nach drei ruhigen Läufen und nur mit ausreichenden Wetterdaten. Nicht zugestellte Alarme werden nachgeholt.

@@ -7,6 +7,7 @@ Verwaltet wird alles in Home Assistant (Gerät „Alarm-Teilnehmer“, teilnehme
 import json, logging, os, re, threading, time
 from datetime import datetime, timedelta
 import requests
+from . import vorschlaege
 from .const import CONF_TG_CHAT, CONF_TG_TOKEN, DATEN_DIR
 
 _LOGGER = logging.getLogger(__name__)
@@ -277,9 +278,14 @@ def _anmelden(cfg, person, art, code, vorname):
             + "Abmelden: <b>Stopp</b>.\n<i>Fehlwarnungen sind möglich. Beachten Sie immer auch die amtlichen Warnungen (DWD, NINA).</i>")
 
 
-def _antwort(cfg, person, text, vorname=""):
+def _antwort(cfg, person, text, vorname="", auf=""):
     wort, _, rest = text.strip().partition(" ")
     wort = wort.lower().lstrip("/").split("@")[0].rstrip(".!")
+    if (wort, rest.strip()) == ("start", "idee") or (wort.rstrip(":"), rest.strip()) == ("idee", ""):
+        return vorschlaege.frage(person)
+    # Vor den Befehlen prüfen: „Stopp mit den Meldungen nachts“ ist ein Vorschlag und meldet niemanden ab
+    if not text.startswith("/") and rest.strip() and (wort.rstrip(":") == "idee" or vorschlaege.ist_antwort(person, auf)):
+        return vorschlaege.annehmen(cfg, person, rest if wort.rstrip(":") == "idee" else text)
     if wort == "start" and rest:
         art, _, code = rest.strip().partition("_")
         if art in MUSTER and MUSTER[art].fullmatch(code):
@@ -294,9 +300,11 @@ def _antwort(cfg, person, text, vorname=""):
         return {"ok": "🔔 Probealarm ist unterwegs.", "pause": "Bitte warten Sie eine Minute bis zum nächsten Probealarm.",
                 "schluessel": f"❌ Bark kennt Ihren Schlüssel nicht mehr. Schreiben Sie <b>Stopp</b> und melden Sie sich neu an:\n{SEITE}",
                 "stoerung": "Der Alarmdienst ist gerade gestört. Bitte versuchen Sie es später."}[_probe(person, geraete)]
+    if not text.startswith("/") and vorschlaege.ist_antwort(person, auf):
+        return vorschlaege.annehmen(cfg, person, text)
     if not text.startswith("/") and (danke := _modell(person, text)):
         return danke
-    return f"👋 Hier melden Sie sich für den lauten Unwetter-Alarm an:\n{SEITE}\n\n<b>Test</b> = Probealarm, <b>Stopp</b> = abmelden."
+    return f"👋 Hier melden Sie sich für den lauten Unwetter-Alarm an:\n{SEITE}\n\n<b>Test</b> = Probealarm, <b>Stopp</b> = abmelden, <b>Idee</b> = Vorschlag oder Kritik schicken."
 
 
 def verarbeite_nachricht(cfg, msg):
@@ -307,12 +315,12 @@ def verarbeite_nachricht(cfg, msg):
         return
     vorher = _letzte_probe.get(str(chat["id"]))
     try:
-        text = _antwort(cfg, str(chat["id"]), msg["text"], str(chat.get("first_name") or ""))
+        text = _antwort(cfg, str(chat["id"]), msg["text"], str(chat.get("first_name") or ""), str((msg.get("reply_to_message") or {}).get("text") or ""))
     except Exception as err:
         _LOGGER.error("Anmeldung fehlgeschlagen: %s", type(err).__name__)
         text = "Das hat gerade nicht geklappt. Bitte versuchen Sie es später noch einmal."
     ziel = {CONF_TG_TOKEN: cfg.get(CONF_TG_TOKEN), CONF_TG_CHAT: chat["id"]}
-    sende_telegram(ziel, text, leise=True)  # mit Ton würde die Antwort den Probealarm am iPhone abbrechen
+    sende_telegram(ziel, text, vorschlaege.ANTWORT_FELD if text == vorschlaege.FRAGE else None, leise=True)  # mit Ton würde die Antwort den Probealarm am iPhone abbrechen
     # Nach einem Probealarm nachfragen, die Antworten stehen dann im Dashboard
     try:
         if vorher != _letzte_probe.get(str(chat["id"])):

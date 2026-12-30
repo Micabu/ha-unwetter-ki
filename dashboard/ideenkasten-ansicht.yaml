@@ -1,0 +1,134 @@
+title: Ideenkasten
+path: ideenkasten
+icon: mdi:lightbulb-on
+type: sections
+max_columns: 3
+sections:
+  - type: grid
+    column_span: 3
+    cards:
+      - type: heading
+        heading: Vorschläge und Kritik von der Webseite
+        icon: mdi:lightbulb-on
+      - type: tile
+        entity: sensor.ideenkasten_neu
+        name: Neu
+        color: amber
+        grid_options: {columns: 4}
+      - type: tile
+        entity: sensor.ideenkasten_vorgemerkt
+        name: Vorgemerkt
+        color: cyan
+        grid_options: {columns: 4}
+      - type: tile
+        entity: sensor.ideenkasten_erledigt
+        name: Erledigt
+        color: green
+        grid_options: {columns: 4}
+  - type: grid
+    column_span: 2
+    cards:
+      - type: heading
+        heading: Alle Vorschläge
+        icon: mdi:format-list-bulleted
+      - type: markdown
+        grid_options: {columns: full}
+        content: |
+          {% set liste = state_attr('sensor.ideenkasten_neu', 'liste') or [] %}
+          {% set gesamt = state_attr('sensor.ideenkasten_neu', 'gesamt') or 0 %}
+          {% set st = {'neu': '🆕', 'geplant': '📌', 'erledigt': '✅'} %}
+          {% if liste %}
+          | Nr. | Vorschlag | Stand | Wann |
+          |:--|:--|:--|:--|
+          {% for v in liste -%}
+          | {{ v.nr }} | {{ v.text[:160] | replace('[', '(') | replace(']', ')') | replace('|', '/') | escape }}{{ ' …' if v.text | length > 160 }} | {{ st.get(v.status, v.status) }} | {{ as_datetime(v.zeit).strftime('%d.%m. %H:%M') }} |
+          {% endfor %}
+          {% if gesamt > liste | count %}
+          Angezeigt werden {{ liste | count }} von {{ gesamt }}. Die übrigen stehen in der Auswahl.
+          {% endif %}
+          {% else %}
+          Noch keine Vorschläge.
+          {% endif %}
+  - type: grid
+    cards:
+      - type: heading
+        heading: Einen Vorschlag bearbeiten
+        icon: mdi:lightbulb-question
+      - type: entities
+        grid_options: {columns: full}
+        entities:
+          - entity: select.ideenkasten_ausgewahlter_vorschlag
+            name: Vorschlag
+      - type: markdown
+        grid_options: {columns: full}
+        content: |
+          {% set v = state_attr('select.ideenkasten_ausgewahlter_vorschlag', 'vorschlag') %}
+          {% if v %}
+          **Nummer {{ v.nr }}**, {{ as_datetime(v.zeit).strftime('%d.%m.%Y %H:%M') }} Uhr, {{ v.weg }}
+
+          {{ v.text | replace('[', '(') | replace(']', ')') | escape }}
+          {% else %}
+          Bitte oben einen Vorschlag auswählen, dann steht hier der ganze Text.
+          {% endif %}
+      - type: tile
+        entity: button.ideenkasten_vormerken
+        name: Vormerken
+        icon: mdi:pin
+        color: cyan
+        hide_state: true
+        grid_options: {columns: 6}
+        tap_action: &vormerken
+          action: perform-action
+          perform_action: button.press
+          target: {entity_id: button.ideenkasten_vormerken}
+        icon_tap_action: *vormerken
+      - type: tile
+        entity: button.ideenkasten_abhaken
+        name: Erledigt
+        icon: mdi:check-circle
+        color: green
+        hide_state: true
+        grid_options: {columns: 6}
+        tap_action: &abhaken
+          action: perform-action
+          perform_action: button.press
+          target: {entity_id: button.ideenkasten_abhaken}
+        icon_tap_action: *abhaken
+      - type: tile
+        entity: button.ideenkasten_loschen
+        name: Löschen
+        icon: mdi:delete
+        color: red
+        hide_state: true
+        grid_options: {columns: 6}
+        tap_action: &loeschen
+          action: perform-action
+          perform_action: button.press
+          target: {entity_id: button.ideenkasten_loschen}
+          confirmation: {text: Der ausgewählte Vorschlag wird endgültig gelöscht. Wirklich löschen?}
+        icon_tap_action: *loeschen
+      - type: tile
+        entity: sensor.ideenkasten_letzte_aktion
+        name: Ergebnis
+        color: cyan
+        grid_options: {columns: full}
+      - type: heading
+        heading: Eintrag aus einer E-Mail
+        icon: mdi:pencil
+      - type: entities
+        grid_options: {columns: full}
+        entities:
+          - entity: text.ideenkasten_neuer_eintrag
+            name: Text
+      - type: tile
+        entity: button.ideenkasten_eintragen
+        name: Eintragen
+        icon: mdi:plus
+        color: amber
+        hide_state: true
+        grid_options: {columns: 6}
+        tap_action: &eintragen
+          action: perform-action
+          perform_action: button.press
+          target: {entity_id: button.ideenkasten_eintragen}
+        icon_tap_action: *eintragen
