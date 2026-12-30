@@ -28,6 +28,23 @@ class TestStrasse(unittest.TestCase):
         self.assertEqual((h["lat"], h["lon"], h["strasse"], h["hoehe_m"], n[0]["strasse"]), (48.43256, 11.72524, "FS 9", 502, "A9 Süd"))
         self.assertLessEqual(max(x["km"] for x in n), 15)
 
+    def test_alle_weiteren_werte(self):
+        n = {x["id"]: x for x in S.nahe_stationen(S.lies_bufr(FN) + S.lies_bufr(NB), *ORT, jetzt=JETZT)}
+        a = n["P539"]
+        self.assertEqual((a["zustand"], a["wasserfilm_mm"], a["feuchte"], a["taupunkt_c"], a["sicht_m"], a["niederschlag"]), ("nass", 0.1, 89, 4.7, 16000, "keiner"))
+        self.assertEqual((n["V103"]["windrichtung"], n["V103"]["untergrund_c"], n["V103"]["untergrund_tief_c"]), (264, 4.6, 4.5))
+        self.assertEqual((n["V620"]["zustand"], n["V620"]["wasserfilm_mm"]), ("feucht", None))   # feucht mit 0,0 mm: Dicke wird nicht gemessen
+        self.assertIsNone(n["P635"]["taupunkt_c"])                       # -0,1 °C ohne Feuchtefühler ist ein Platzhalter
+        self.assertIsNone(n["P647"]["untergrund_c"])                     # defekter Fühler mit 33,9 °C
+        self.assertIsNone(n["P844"]["zustand"])                          # kein Fahrbahnfühler
+
+    def test_niederschlagsart(self):
+        alt = {0: "keiner", 50: "Niesel", 61: "Regen", 65: "gefrierender Regen", 67: "Schneeregen", 71: "Schnee", 89: "Hagel", 40: "Niederschlag", None: None}
+        for v, text in alt.items():
+            self.assertEqual(S._niederschlag({"niederschlagsart": v}, False), text)
+        for bit, text in {4: "Niesel", 5: "Regen", 7: "Schnee", 3: "gefrierender Regen", 14: "Hagel", 1: "Niederschlag"}.items():
+            self.assertEqual(S._niederschlag({"niederschlagsart": 1 << (30 - bit)}, True), text)
+
     def test_alte_messung_zaehlt_nicht(self):
         self.assertEqual(S.nahe_stationen(S.lies_bufr(NB), *ORT, jetzt=JETZT + timedelta(minutes=60)), [])
 

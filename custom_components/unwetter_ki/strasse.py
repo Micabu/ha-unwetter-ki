@@ -17,6 +17,8 @@ NAMEN = {"P679": "Sünzhausen (Nord)"}                   # gleichnamiger Ort 14,
 MESSWERTE = ("luft_c", "fahrbahn_c", "wind_kmh", "regen_mm_h", "boeen_kmh")
 REGEN_MAX, BOEEN_MAX = 150.0, 250.0                    # darüber ist es ein Messfehler
 
+ZUSTAND = {0: "trocken", 1: "feucht", 2: "nass", 3: "Reif", 4: "Schnee", 5: "Eis", 6: "Glatteis", 7: "nicht trocken"}
+
 # ---------------------------------------------------------------- BUFR lesen
 # Deskriptor: (Name, Bits, Skalierung, Referenz); Skalierung None = Text
 FELDER = {
@@ -110,6 +112,59 @@ def _strasse(e):
     return m[1] + m[2] + richtung.get(m[3], "") if m else STRASSEN.get(e["id"], "")
 
 
+def _celsius(k):
+    return None if k is None else round(k - 273.15, 1)
+
+
+def _niederschlag(e, paket_neu):
+    """Klartext aus zwei Schreibweisen: Autobahn nutzt die Wettertabelle 0-99, übrige Straßen Schalter je Art (Schalter 1 = höchstes Bit)."""
+    v = e.get("niederschlagsart")
+    if not v:
+        return None if v is None else "keiner"
+    if paket_neu:
+        da = {n for n in range(1, 31) if v >> (30 - n) & 1}
+        for nummern, text in (({3, 15}, "gefrierender Regen"), ({13, 14}, "Hagel"), ({20}, "Schneeregen"), ({6, 7, 8, 9, 10, 11, 12}, "Schnee"),
+                              ({2, 5}, "Regen"), ({4}, "Niesel")):
+            if da & nummern:
+                return text
+        return "Niederschlag"
+    for von, bis, text in ((54, 56, "gefrierender Regen"), (64, 66, "gefrierender Regen"), (67, 68, "Schneeregen"), (50, 59, "Niesel"), (60, 69, "Regen"),
+                           (70, 79, "Schnee"), (85, 88, "Schnee"), (80, 84, "Regen"), (89, 89, "Hagel")):
+        if von <= v <= bis:
+            return text
+    return "Niederschlag"
+
+
+def _untergrund(s, fahrbahn):
+    """(5 cm, tiefer) in °C. Defekte Fühler melden genau -0,1 °C oder Werte weit weg von der Fahrbahn; die zählen nicht."""
+    aus = {}
+    for tiefe, k in zip(s.get("tiefe", []), s.get("untergrund_k", [])):
+        if tiefe is None:
+            break
+        c = _celsius(k)
+        if c is None or fahrbahn is not None and (abs(c - fahrbahn) > 25 or c == -0.1 and abs(fahrbahn) > 5):
+            continue
+        aus.setdefault("flach" if tiefe == 0.05 else "tief", c)
+    return aus.get("flach"), aus.get("tief")
+
+
+def _weitere(s, e):
+    """Alle übrigen Messwerte einer Station, nur zur Anzeige."""
+    fahrbahn, zustand = _celsius(e.get("fahrbahn_k")), ZUSTAND.get(e.get("zustand"))
+    if fahrbahn is None:
+        zustand = None                                 # ohne Fahrbahnfühler steht dort nur ein Platzhalter
+    film = None if zustand is None else e.get("wasserfilm_mm")
+    if film == 0 and zustand != "trocken":
+        film = None                                    # nasse Straße mit 0,0 mm: Station misst die Dicke nicht
+    flach, tief = _untergrund(s, fahrbahn)
+    wind = e.get("wind_ms")
+    return {"zustand": zustand, "wasserfilm_mm": film, "feuchte": e.get("feuchte"),
+            "taupunkt_c": None if e.get("feuchte") is None else _celsius(e.get("taupunkt_k")),
+            "untergrund_c": flach, "untergrund_tief_c": tief, "niederschlag": _niederschlag(e, "staat" in e),
+            "sicht_m": None if e.get("sicht_m") is None else round(e["sicht_m"]),
+            "windrichtung": e.get("windrichtung") if wind else None}
+
+
 def nahe_stationen(saetze, lat, lon, jetzt=None):
     """Frische Werte der Stationen im Umkreis, nächste zuerst. Unmögliche Werte werden zu None."""
     jetzt, aus = jetzt or datetime.now(timezone.utc), []
@@ -130,7 +185,7 @@ def nahe_stationen(saetze, lat, lon, jetzt=None):
                     "fahrbahn_c": None if e.get("fahrbahn_k") is None else round(e["fahrbahn_k"] - 273.15, 1),
                     "wind_kmh": None if e["wind_ms"] is None else round(e["wind_ms"] * 3.6, 1),
                     "regen_mm_h": regen if regen is None or regen <= REGEN_MAX else None,
-                    "boeen_kmh": boeen if boeen is None or boeen <= BOEEN_MAX else None})
+                    "boeen_kmh": boeen if boeen is None or boeen <= BOEEN_MAX else None, **_weitere(s, e)})
     # Stationen ganz ohne Messwert zählen nicht: der DWD lieferte ab 28.12.2026 16:15 leere Autobahn-Stationen (Standort ja, Werte nein)
     aus = [x for x in aus if any(x[k] is not None for k in MESSWERTE)]
     return sorted(aus, key=lambda x: x["km"])

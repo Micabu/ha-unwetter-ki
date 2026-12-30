@@ -131,7 +131,9 @@ class StrassenwetterKarte extends HTMLElement {
     for (const [id, p] of this.punkte) if (!da.has(id)) { p.remove(); this.punkte.delete(id); }
   }
   text(s) {
-    const werte = [["Regen", zahl(s.regen_mm_h, "mm/h")], ["Böen", zahl(s.boeen_kmh, "km/h")], ["Wind", zahl(s.wind_kmh, "km/h")], ["Luft", zahl(s.luft_c, "°C")], ["Straße", zahl(s.fahrbahn_c, "°C")]].filter((w) => w[1]);
+    const werte = [["Regen", zahl(s.regen_mm_h, "mm/h")], ["Böen", zahl(s.boeen_kmh, "km/h")], ["Wind", zahl(s.wind_kmh, "km/h")], ["Luft", zahl(s.luft_c, "°C")], ["Luftfeuchte", zahl(s.feuchte, "%")], ["Taupunkt", zahl(s.taupunkt_c, "°C")],
+      ["Straße", zahl(s.fahrbahn_c, "°C")], ["Fahrbahn", s.zustand], ["Wasserfilm", zahl(s.wasserfilm_mm, "mm")], ["Boden 5 cm", zahl(s.untergrund_c, "°C")],
+      ["Boden tief", zahl(s.untergrund_tief_c, "°C")], ["Niederschlag", s.niederschlag], ["Sicht", zahl(s.sicht_m, "m")]].filter((w) => w[1]);
     const ort = [s.strasse, `${String(s.km).replace(".", ",")} km entfernt`, s.hoehe_m === null ? "" : `${s.hoehe_m} m hoch`].filter(Boolean).join(" · ");
     return el("div", {}, el("b", { textContent: s.name }), el("div", { className: "ort", textContent: ort }),
       el("div", { className: "ort", textContent: `Standort: ${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}` }),

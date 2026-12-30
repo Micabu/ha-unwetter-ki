@@ -8,27 +8,6 @@ views:
       - type: grid
         cards:
           - type: heading
-            heading: Alle Stationen, nächste zuerst
-            icon: mdi:format-list-bulleted
-          - type: markdown
-            grid_options:
-              columns: full
-            content: |
-              {% set s = (state_attr('sensor.strassenwetter_stationen', 'stationen') or []) | rejectattr('regen_mm_h', 'none') | list + (state_attr('sensor.strassenwetter_stationen', 'stationen') or []) | selectattr('regen_mm_h', 'none') | rejectattr('fahrbahn_c', 'none') | list %}
-              {% macro w(v) %}{{ (v | string).replace('.', ',') if v is not none else '–' }}{% endmacro %}
-              {% if s %}
-              | Station | km | Regen | Böen | Luft | Straße |
-              |:--|--:|--:|--:|--:|--:|
-              {% for x in s | sort(attribute='km') %}| {{ x.name }} | {{ x.km | round(0, default=0) | int }} | {{ w(x.regen_mm_h) }} | {{ w(x.boeen_kmh) }} | {{ w(x.luft_c) }} | {{ w(x.fahrbahn_c) }} |
-              {% endfor %}
-
-              Regen in mm/h, Böen in km/h, Temperaturen in °C. Gemessen um {{ (s | map(attribute='zeit') | max)[11:] }} Uhr. Ein Strich heißt: Die Station misst diesen Wert nicht. Quelle: Deutscher Wetterdienst
-              {% else %}
-              Gerade keine Werte vom Deutschen Wetterdienst.
-              {% endif %}
-      - type: grid
-        cards:
-          - type: heading
             heading: Jetzt im Umkreis von 15 km
             icon: mdi:map-marker-radius
           - type: tile
@@ -49,6 +28,41 @@ views:
             entity: sensor.strassenwetter_fahrbahn_kalteste
             name: Kälteste Fahrbahn
             color: light-blue
+            state_content:
+              - state
+              - station
+          - type: tile
+            entity: sensor.strassenwetter_max_zustand
+            name: Schlechteste Fahrbahn
+            color: deep-orange
+            state_content:
+              - state
+              - station
+          - type: tile
+            entity: sensor.strassenwetter_max_film
+            name: Dickster Wasserfilm
+            color: cyan
+            state_content:
+              - state
+              - station
+          - type: tile
+            entity: sensor.strassenwetter_max_luft
+            name: Kälteste Luft
+            color: red
+            state_content:
+              - state
+              - station
+          - type: tile
+            entity: sensor.strassenwetter_max_feuchte
+            name: Höchste Luftfeuchte
+            color: teal
+            state_content:
+              - state
+              - station
+          - type: tile
+            entity: sensor.strassenwetter_max_sicht
+            name: Schlechteste Sicht
+            color: grey
             state_content:
               - state
               - station
@@ -81,10 +95,156 @@ views:
         column_span: 3
         cards:
           - type: heading
+            heading: Alle Stationen, nächste zuerst
+            icon: mdi:format-list-bulleted
+            grid_options:
+              columns: full
+          - type: markdown
+            title: Wetter
+            grid_options:
+              columns: 18
+            content: |
+              {% set s = (state_attr('sensor.strassenwetter_stationen', 'stationen') or []) | sort(attribute='km') %}
+              {% macro w(v) %}{{ (v | string).replace('.', ',') if v is not none else '–' }}{% endmacro %}
+              {% if s %}
+              | Station | km | Regen | Art | Luft | Feuchte | Taupunkt | Wind | Böen | aus | Sicht |
+              |:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+              {% for x in s %}| {{ x.name }} | {{ x.km | round(0, default=0) | int }} | {{ w(x.regen_mm_h) }} | {{ w(x.niederschlag) }} | {{ w(x.luft_c) }} | {{ w(x.feuchte) }} | {{ w(x.taupunkt_c) }} | {{ w(x.wind_kmh) }} | {{ w(x.boeen_kmh) }} | {{ ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'][((x.windrichtung + 22.5) // 45) | int % 8] if x.windrichtung is not none else '–' }} | {{ w((x.sicht_m / 1000) | round(1)) if x.sicht_m is not none else '–' }} |
+              {% endfor %}
+
+              Regen in mm/h, Temperaturen in °C, Feuchte in %, Wind und Böen in km/h, Sicht in km. Gemessen um {{ (s | map(attribute='zeit') | max)[11:] }} Uhr. Ein Strich heißt: Die Station meldet diesen Wert nicht. Quelle: Deutscher Wetterdienst
+              {% else %}
+              Gerade keine Werte vom Deutschen Wetterdienst.
+              {% endif %}
+          - type: markdown
+            title: Fahrbahn
+            grid_options:
+              columns: 18
+            content: |
+              {% set s = (state_attr('sensor.strassenwetter_stationen', 'stationen') or []) | sort(attribute='km') %}
+              {% macro w(v) %}{{ (v | string).replace('.', ',') if v is not none else '–' }}{% endmacro %}
+              {% if s %}
+              | Station | km | Zustand | Wasserfilm | Straße | Boden 5 cm | Boden tief |
+              |:--|--:|--:|--:|--:|--:|--:|
+              {% for x in s %}| {{ x.name }} | {{ x.km | round(0, default=0) | int }} | {{ w(x.zustand) }} | {{ w(x.wasserfilm_mm) }} | {{ w(x.fahrbahn_c) }} | {{ w(x.untergrund_c) }} | {{ w(x.untergrund_tief_c) }} |
+              {% endfor %}
+
+              Wasserfilm in mm, die Autobahn-Stationen melden höchstens etwa 0,13 mm. Temperaturen in °C, „Boden tief“ liegt bei etwa 30 cm unter der Straße. Ein Strich beim Wasserfilm trotz nasser Straße heißt: Die Station meldet die Dicke nicht.
+              {% else %}
+              Gerade keine Werte vom Deutschen Wetterdienst.
+              {% endif %}
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
             heading: Verlauf 24 Stunden, alle Stationen
             icon: mdi:chart-line
             grid_options:
               columns: full
+          - type: history-graph
+            title: Wasserfilm auf der Straße
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p635_wasserfilm
+                name: Allershausen S
+              - entity: sensor.strassenwetter_p730_wasserfilm
+                name: Weng
+              - entity: sensor.strassenwetter_p534_wasserfilm
+                name: Leonhardsbuch
+              - entity: sensor.strassenwetter_p648_wasserfilm
+                name: FH Spange
+              - entity: sensor.strassenwetter_p636_wasserfilm
+                name: Fuerholzen
+              - entity: sensor.strassenwetter_p842_wasserfilm
+                name: Achering
+              - entity: sensor.strassenwetter_p536_wasserfilm
+                name: Oberallershausen
+              - entity: sensor.strassenwetter_p647_wasserfilm
+                name: Freising
+              - entity: sensor.strassenwetter_p837_wasserfilm
+                name: Massenhausen
+              - entity: sensor.strassenwetter_v103_wasserfilm
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p772_wasserfilm
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p838_wasserfilm
+                name: AK Neufahrn A92
+              - entity: sensor.strassenwetter_p733_wasserfilm
+                name: Mintraching
+              - entity: sensor.strassenwetter_p640_wasserfilm
+                name: Aiterbach
+              - entity: sensor.strassenwetter_v620_wasserfilm
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_wasserfilm
+                name: Eichethof
+              - entity: sensor.strassenwetter_p843_wasserfilm
+                name: Lohhof
+              - entity: sensor.strassenwetter_p840_wasserfilm
+                name: Echinger See
+              - entity: sensor.strassenwetter_p539_wasserfilm
+                name: Paunzhausen
+              - entity: sensor.strassenwetter_p633_wasserfilm
+                name: Pfaffenhofen
+              - entity: sensor.strassenwetter_p751_wasserfilm
+                name: Garching N
+              - entity: sensor.strassenwetter_p679_wasserfilm
+                name: Sünzhausen (Nord)
+              - entity: sensor.strassenwetter_p641_wasserfilm
+                name: Giegenhausen
+          - type: history-graph
+            title: Fahrbahnzustand (trocken, feucht, nass, Eis)
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p635_zustand
+                name: Allershausen S
+              - entity: sensor.strassenwetter_p730_zustand
+                name: Weng
+              - entity: sensor.strassenwetter_p534_zustand
+                name: Leonhardsbuch
+              - entity: sensor.strassenwetter_p648_zustand
+                name: FH Spange
+              - entity: sensor.strassenwetter_p636_zustand
+                name: Fuerholzen
+              - entity: sensor.strassenwetter_p842_zustand
+                name: Achering
+              - entity: sensor.strassenwetter_p536_zustand
+                name: Oberallershausen
+              - entity: sensor.strassenwetter_p647_zustand
+                name: Freising
+              - entity: sensor.strassenwetter_p837_zustand
+                name: Massenhausen
+              - entity: sensor.strassenwetter_v103_zustand
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p772_zustand
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p838_zustand
+                name: AK Neufahrn A92
+              - entity: sensor.strassenwetter_p733_zustand
+                name: Mintraching
+              - entity: sensor.strassenwetter_p640_zustand
+                name: Aiterbach
+              - entity: sensor.strassenwetter_v620_zustand
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_zustand
+                name: Eichethof
+              - entity: sensor.strassenwetter_p843_zustand
+                name: Lohhof
+              - entity: sensor.strassenwetter_p840_zustand
+                name: Echinger See
+              - entity: sensor.strassenwetter_p539_zustand
+                name: Paunzhausen
+              - entity: sensor.strassenwetter_p633_zustand
+                name: Pfaffenhofen
+              - entity: sensor.strassenwetter_p751_zustand
+                name: Garching N
+              - entity: sensor.strassenwetter_p679_zustand
+                name: Sünzhausen (Nord)
+              - entity: sensor.strassenwetter_p641_zustand
+                name: Giegenhausen
           - type: history-graph
             title: Regen
             hours_to_show: 24
@@ -232,6 +392,274 @@ views:
               - entity: sensor.strassenwetter_p679_strasse
                 name: Sünzhausen (Nord)
               - entity: sensor.strassenwetter_p641_strasse
+                name: Giegenhausen
+          - type: history-graph
+            title: Luftfeuchte
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p730_feuchte
+                name: Weng
+              - entity: sensor.strassenwetter_p534_feuchte
+                name: Leonhardsbuch
+              - entity: sensor.strassenwetter_p648_feuchte
+                name: FH Spange
+              - entity: sensor.strassenwetter_p842_feuchte
+                name: Achering
+              - entity: sensor.strassenwetter_v103_feuchte
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p772_feuchte
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p634_feuchte
+                name: Allershausen N
+              - entity: sensor.strassenwetter_p838_feuchte
+                name: AK Neufahrn A92
+              - entity: sensor.strassenwetter_p733_feuchte
+                name: Mintraching
+              - entity: sensor.strassenwetter_p640_feuchte
+                name: Aiterbach
+              - entity: sensor.strassenwetter_v620_feuchte
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_feuchte
+                name: Eichethof
+              - entity: sensor.strassenwetter_p843_feuchte
+                name: Lohhof
+              - entity: sensor.strassenwetter_p840_feuchte
+                name: Echinger See
+              - entity: sensor.strassenwetter_p539_feuchte
+                name: Paunzhausen
+              - entity: sensor.strassenwetter_p751_feuchte
+                name: Garching N
+              - entity: sensor.strassenwetter_p844_feuchte
+                name: Oberschleissheim
+              - entity: sensor.strassenwetter_p679_feuchte
+                name: Sünzhausen (Nord)
+              - entity: sensor.strassenwetter_p641_feuchte
+                name: Giegenhausen
+          - type: history-graph
+            title: Taupunkt
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p730_taupunkt
+                name: Weng
+              - entity: sensor.strassenwetter_p534_taupunkt
+                name: Leonhardsbuch
+              - entity: sensor.strassenwetter_p648_taupunkt
+                name: FH Spange
+              - entity: sensor.strassenwetter_p842_taupunkt
+                name: Achering
+              - entity: sensor.strassenwetter_v103_taupunkt
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p772_taupunkt
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p634_taupunkt
+                name: Allershausen N
+              - entity: sensor.strassenwetter_p838_taupunkt
+                name: AK Neufahrn A92
+              - entity: sensor.strassenwetter_p733_taupunkt
+                name: Mintraching
+              - entity: sensor.strassenwetter_p640_taupunkt
+                name: Aiterbach
+              - entity: sensor.strassenwetter_v620_taupunkt
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_taupunkt
+                name: Eichethof
+              - entity: sensor.strassenwetter_p843_taupunkt
+                name: Lohhof
+              - entity: sensor.strassenwetter_p840_taupunkt
+                name: Echinger See
+              - entity: sensor.strassenwetter_p539_taupunkt
+                name: Paunzhausen
+              - entity: sensor.strassenwetter_p751_taupunkt
+                name: Garching N
+              - entity: sensor.strassenwetter_p844_taupunkt
+                name: Oberschleissheim
+              - entity: sensor.strassenwetter_p679_taupunkt
+                name: Sünzhausen (Nord)
+              - entity: sensor.strassenwetter_p641_taupunkt
+                name: Giegenhausen
+          - type: history-graph
+            title: Wind
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_v103_wind
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p733_wind
+                name: Mintraching
+              - entity: sensor.strassenwetter_v620_wind
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_wind
+                name: Eichethof
+              - entity: sensor.strassenwetter_p679_wind
+                name: Sünzhausen (Nord)
+          - type: history-graph
+            title: Windrichtung (0 Nord, 90 Ost, 180 Süd, 270 West)
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_v103_windrichtung
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p733_windrichtung
+                name: Mintraching
+              - entity: sensor.strassenwetter_v620_windrichtung
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_windrichtung
+                name: Eichethof
+              - entity: sensor.strassenwetter_p679_windrichtung
+                name: Sünzhausen (Nord)
+          - type: history-graph
+            title: Boden 5 cm unter der Straße
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p635_boden5
+                name: Allershausen S
+              - entity: sensor.strassenwetter_p730_boden5
+                name: Weng
+              - entity: sensor.strassenwetter_p534_boden5
+                name: Leonhardsbuch
+              - entity: sensor.strassenwetter_p648_boden5
+                name: FH Spange
+              - entity: sensor.strassenwetter_p636_boden5
+                name: Fuerholzen
+              - entity: sensor.strassenwetter_p842_boden5
+                name: Achering
+              - entity: sensor.strassenwetter_p536_boden5
+                name: Oberallershausen
+              - entity: sensor.strassenwetter_p837_boden5
+                name: Massenhausen
+              - entity: sensor.strassenwetter_v103_boden5
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p772_boden5
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p838_boden5
+                name: AK Neufahrn A92
+              - entity: sensor.strassenwetter_p733_boden5
+                name: Mintraching
+              - entity: sensor.strassenwetter_p640_boden5
+                name: Aiterbach
+              - entity: sensor.strassenwetter_v620_boden5
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_boden5
+                name: Eichethof
+              - entity: sensor.strassenwetter_p633_boden5
+                name: Pfaffenhofen
+              - entity: sensor.strassenwetter_p679_boden5
+                name: Sünzhausen (Nord)
+          - type: history-graph
+            title: Boden tief unter der Straße
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p635_bodentief
+                name: Allershausen S
+              - entity: sensor.strassenwetter_p730_bodentief
+                name: Weng
+              - entity: sensor.strassenwetter_p534_bodentief
+                name: Leonhardsbuch
+              - entity: sensor.strassenwetter_p636_bodentief
+                name: Fuerholzen
+              - entity: sensor.strassenwetter_p842_bodentief
+                name: Achering
+              - entity: sensor.strassenwetter_p536_bodentief
+                name: Oberallershausen
+              - entity: sensor.strassenwetter_p647_bodentief
+                name: Freising
+              - entity: sensor.strassenwetter_p837_bodentief
+                name: Massenhausen
+              - entity: sensor.strassenwetter_v103_bodentief
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p772_bodentief
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p733_bodentief
+                name: Mintraching
+              - entity: sensor.strassenwetter_p640_bodentief
+                name: Aiterbach
+              - entity: sensor.strassenwetter_v620_bodentief
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_bodentief
+                name: Eichethof
+              - entity: sensor.strassenwetter_p633_bodentief
+                name: Pfaffenhofen
+              - entity: sensor.strassenwetter_p679_bodentief
+                name: Sünzhausen (Nord)
+          - type: history-graph
+            title: Sichtweite
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p635_sicht
+                name: Allershausen S
+              - entity: sensor.strassenwetter_p636_sicht
+                name: Fuerholzen
+              - entity: sensor.strassenwetter_p842_sicht
+                name: Achering
+              - entity: sensor.strassenwetter_p536_sicht
+                name: Oberallershausen
+              - entity: sensor.strassenwetter_p647_sicht
+                name: Freising
+              - entity: sensor.strassenwetter_p772_sicht
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p640_sicht
+                name: Aiterbach
+              - entity: sensor.strassenwetter_p843_sicht
+                name: Lohhof
+              - entity: sensor.strassenwetter_p840_sicht
+                name: Echinger See
+              - entity: sensor.strassenwetter_p539_sicht
+                name: Paunzhausen
+              - entity: sensor.strassenwetter_p641_sicht
+                name: Giegenhausen
+          - type: history-graph
+            title: Niederschlagsart
+            hours_to_show: 24
+            grid_options:
+              columns: 18
+            entities:
+              - entity: sensor.strassenwetter_p635_niederschlag
+                name: Allershausen S
+              - entity: sensor.strassenwetter_p730_niederschlag
+                name: Weng
+              - entity: sensor.strassenwetter_p534_niederschlag
+                name: Leonhardsbuch
+              - entity: sensor.strassenwetter_p842_niederschlag
+                name: Achering
+              - entity: sensor.strassenwetter_p837_niederschlag
+                name: Massenhausen
+              - entity: sensor.strassenwetter_v103_niederschlag
+                name: Haindlfing
+              - entity: sensor.strassenwetter_p772_niederschlag
+                name: Fuerholzen S
+              - entity: sensor.strassenwetter_p634_niederschlag
+                name: Allershausen N
+              - entity: sensor.strassenwetter_p838_niederschlag
+                name: AK Neufahrn A92
+              - entity: sensor.strassenwetter_p733_niederschlag
+                name: Mintraching
+              - entity: sensor.strassenwetter_p640_niederschlag
+                name: Aiterbach
+              - entity: sensor.strassenwetter_v620_niederschlag
+                name: Erlau
+              - entity: sensor.strassenwetter_p625_niederschlag
+                name: Eichethof
+              - entity: sensor.strassenwetter_p840_niederschlag
+                name: Echinger See
+              - entity: sensor.strassenwetter_p539_niederschlag
+                name: Paunzhausen
+              - entity: sensor.strassenwetter_p844_niederschlag
+                name: Oberschleissheim
+              - entity: sensor.strassenwetter_p679_niederschlag
+                name: Sünzhausen (Nord)
+              - entity: sensor.strassenwetter_p641_niederschlag
                 name: Giegenhausen
       - type: grid
         column_span: 3
