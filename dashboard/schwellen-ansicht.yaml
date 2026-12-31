@@ -1,0 +1,410 @@
+title: Schwellen
+path: schwellen
+icon: mdi:ruler
+type: sections
+max_columns: 3
+sections:
+  - type: grid
+    column_span: 3
+    cards:
+      - type: heading
+        heading: Grenzwerte – Standard, KI-Wert, Sperre
+        icon: mdi:ruler
+      - type: markdown
+        text_only: true
+        content: >-
+          <ha-alert alert-type="info">„KI“ ist der Wert, mit dem der Wächter gerade rechnet. „Standard“ stellst du mit + und − ein.
+          Tippst du auf das Schloss (rot = an), gilt dein Standard statt des KI-Werts.</ha-alert>
+  - type: grid
+    cards:
+      - type: heading
+        heading: 💧 Boden
+      - type: heading
+        heading: Zu nass (Flutgefahr)
+        heading_style: subtitle
+      - type: tile
+        entity: number.unwetter_ki_sunzhausen_sunzhausen_kritische_bodensattigung
+        name: Standard
+        color: cyan
+        features: [{type: numeric-input, style: buttons}]
+        grid_options: {columns: 6}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: sensor.unwetter_ki_sunzhausen_sunzhausen_ki_justage_bodensattigung_3
+        name: KI
+        icon: mdi:robot-outline
+        color: purple
+        vertical: true
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: switch.unwetter_ki_sunzhausen_sunzhausen_ki_sperre_bodensattigung
+        name: Sperre
+        icon: mdi:lock
+        color: red
+        vertical: true
+        tap_action: {action: toggle}
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: heading
+        heading: Zu trocken (verkrustet)
+        heading_style: subtitle
+      - type: tile
+        entity: number.unwetter_ki_sunzhausen_sunzhausen_boden_verkrustung_zu_trocken
+        name: Standard
+        color: cyan
+        features: [{type: numeric-input, style: buttons}]
+        grid_options: {columns: 6}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: sensor.unwetter_ki_sunzhausen_sunzhausen_ki_justage_boden_verkrustung_3
+        name: KI
+        icon: mdi:robot-outline
+        color: purple
+        vertical: true
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: switch.unwetter_ki_sunzhausen_sunzhausen_ki_sperre_bodenverkrustung
+        name: Sperre
+        icon: mdi:lock
+        color: red
+        vertical: true
+        tap_action: {action: toggle}
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+  - type: grid
+    cards:
+      - type: heading
+        heading: 🌧️ Regen
+      - type: heading
+        heading: Hinweis 3 h (Gelb)
+        heading_style: subtitle
+      - type: tile
+        entity: number.unwetter_ki_sunzhausen_sunzhausen_regen_schwelle_hinweis_gelb
+        name: Standard
+        color: cyan
+        features: [{type: numeric-input, style: buttons}]
+        grid_options: {columns: 6}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: sensor.unwetter_ki_sunzhausen_sunzhausen_ki_justage_regen_hinweis_3h_3
+        name: KI
+        icon: mdi:robot-outline
+        color: purple
+        vertical: true
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: switch.unwetter_ki_sunzhausen_sunzhausen_ki_sperre_regen_hinweis_3h
+        name: Sperre
+        icon: mdi:lock
+        color: red
+        vertical: true
+        tap_action: {action: toggle}
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: heading
+        heading: Starkregen 1 h (Rot)
+        heading_style: subtitle
+      - type: tile
+        entity: number.unwetter_ki_sunzhausen_sunzhausen_starkregen_spitze_1h_rot
+        name: Standard
+        color: cyan
+        features: [{type: numeric-input, style: buttons}]
+        grid_options: {columns: 6}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: sensor.unwetter_ki_sunzhausen_sunzhausen_ki_justage_starkregen_1h_3
+        name: KI
+        icon: mdi:robot-outline
+        color: purple
+        vertical: true
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: switch.unwetter_ki_sunzhausen_sunzhausen_ki_sperre_starkregen_1h
+        name: Sperre
+        icon: mdi:lock
+        color: red
+        vertical: true
+        tap_action: {action: toggle}
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: heading
+        heading: Regensumme 3 h (Rot)
+        heading_style: subtitle
+      - type: tile
+        entity: number.unwetter_ki_sunzhausen_sunzhausen_starkregen_schwelle_alarm_rot
+        name: Standard
+        color: cyan
+        features: [{type: numeric-input, style: buttons}]
+        grid_options: {columns: 6}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: sensor.unwetter_ki_sunzhausen_sunzhausen_ki_justage_dauerregen_3h_3
+        name: KI
+        icon: mdi:robot-outline
+        color: purple
+        vertical: true
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: switch.unwetter_ki_sunzhausen_sunzhausen_ki_sperre_dauerregen_3h
+        name: Sperre
+        icon: mdi:lock
+        color: red
+        vertical: true
+        tap_action: {action: toggle}
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+  - type: grid
+    cards:
+      - type: heading
+        heading: 🌬️ Sturm
+      - type: heading
+        heading: Hinweis (Gelb)
+        heading_style: subtitle
+      - type: tile
+        entity: number.unwetter_ki_sunzhausen_sunzhausen_sturm_hinweis_boen_gelb
+        name: Standard
+        color: cyan
+        features: [{type: numeric-input, style: buttons}]
+        grid_options: {columns: 6}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: sensor.unwetter_ki_sunzhausen_sunzhausen_ki_justage_sturm_hinweis_2
+        name: KI
+        icon: mdi:robot-outline
+        color: purple
+        vertical: true
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: switch.unwetter_ki_sunzhausen_sunzhausen_ki_sperre_sturm_hinweis
+        name: Sperre
+        icon: mdi:lock
+        color: red
+        vertical: true
+        tap_action: {action: toggle}
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: heading
+        heading: Alarm (Rot)
+        heading_style: subtitle
+      - type: tile
+        entity: number.unwetter_ki_sunzhausen_sunzhausen_sturm_alarm_boen_rot
+        name: Standard
+        color: cyan
+        features: [{type: numeric-input, style: buttons}]
+        grid_options: {columns: 6}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: sensor.unwetter_ki_sunzhausen_sunzhausen_ki_justage_sturm_alarm_3
+        name: KI
+        icon: mdi:robot-outline
+        color: purple
+        vertical: true
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: switch.unwetter_ki_sunzhausen_sunzhausen_ki_sperre_sturm_alarm
+        name: Sperre
+        icon: mdi:lock
+        color: red
+        vertical: true
+        tap_action: {action: toggle}
+        grid_options: {columns: 3, rows: 2}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: heading
+        heading: 🌊 Dauerregen 24 h & Acker
+        heading_style: subtitle
+      - type: tile
+        entity: number.unwetter_ki_sunzhausen_dauerregen_24h_bei_vollem_boden_gelb
+        name: Dauerregen Gelb
+        color: amber
+        features: [{type: numeric-input, style: buttons}]
+        grid_options: {columns: 12}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: number.unwetter_ki_sunzhausen_dauerregen_24h_bei_vollem_boden_rot
+        name: Dauerregen Rot
+        color: red
+        features: [{type: numeric-input, style: buttons}]
+        grid_options: {columns: 12}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
+      - type: tile
+        entity: number.unwetter_ki_sunzhausen_sunzhausen_spritz_ampel_wind_limit_acker
+        name: Spritz-Wind-Limit
+        color: green
+        features: [{type: numeric-input, style: buttons}]
+        grid_options: {columns: 12}
+        card_mod:
+          style: |
+            ha-card {
+              background: linear-gradient(145deg, rgba(22,30,48,.94), rgba(10,14,24,.94));
+              border: 1px solid rgba(0,229,255,.16);
+              border-radius: 18px;
+              box-shadow: 0 10px 28px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.05);
+            }
