@@ -217,8 +217,9 @@ def _dwd_eintrag(a):
     if not hl or a.get("status") == "test" or a.get("response_type") == "allclear" or (ende and ende <= jetzt):
         return None
     # Eine Vorabinformation ist laut DWD "noch keine Warnung"
-    spaeter = "VORABINFORMATION" in hl.upper() or bool(beginn and beginn > jetzt + timedelta(hours=DWD_VORLAUF_H))
-    e = {"event": ev, "headline": hl, "spaeter": spaeter, "unwetter": a.get("severity") in ("severe", "extreme")}
+    vorab = "VORABINFORMATION" in hl.upper()
+    spaeter = vorab or bool(beginn and beginn > jetzt + timedelta(hours=DWD_VORLAUF_H))
+    e = {"event": ev, "headline": hl, "spaeter": spaeter, "vorab": vorab, "unwetter": a.get("severity") in ("severe", "extreme")}
     if beginn and beginn > jetzt:
         e["ab"] = f"{('Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So')[beginn.weekday()]} {beginn:%d.%m. %H:%M} Uhr"
     return e
@@ -749,7 +750,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     _wt = lambda x: (x.get("event", "") + " " + x.get("headline", "")).upper()
     # v3.0.0 (Michael 26.12.): Gewitter ohne Starkregen und einfache STURMBÖEN (ab 65 km/h) sind nur noch GELB (über len(dwd) > 0)
     regen_warnung = lambda x: any(w in _wt(x) for w in ["STARKREGEN", "DAUERREGEN"]) or ("TAUWETTER" in _wt(x) and "UNWETTERWARNUNG" in _wt(x))
-    # Vorabinformationen und Warnungen, die erst in Stunden beginnen, sind bis dahin nur GELB
+    # Warnungen, die erst in Stunden beginnen, sind bis dahin ORANGE (Michael 31.12.), Vorabinformationen nur GELB
     dwd_akut = [x for x in dwd if not x["spaeter"]]
     dwd_stark = any(regen_warnung(x) for x in dwd_akut)
     # Michael 27.12.: amtliches Unwetter durch Regen bei aufnahmefähigem Boden bleibt GELB, die Gruppe bekommt eine leise Vorwarnung
@@ -757,6 +758,10 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     dwd_text = lambda *ws: next((x["headline"] for x in dwd_akut if any(w in _wt(x) for w in ws)), "")
     dwd_sturm = any(any(w in _wt(x) for w in STURM_ROT) for x in dwd_akut)
     dwd_hagel = any(any(w in (x.get("event","")+x.get("headline","")).upper() for w in ["HAGEL","SCHWERES GEWITTER"]) for x in dwd_akut)
+    # Michael 31.12.: Amtliche Warnung, die später ROT auslöst, zuerst als ORANGE mit einer leisen Nachricht ankündigen
+    dwd_kommt = [(g, x) for x in dwd if x["spaeter"] and not x["vorab"] for g, an in (("FLUT", extrem_boden and regen_warnung(x)), ("HAGEL", any(w in _wt(x) for w in ("HAGEL", "SCHWERES GEWITTER"))),
+                 ("STURM", any(w in _wt(x) for w in STURM_ROT)), ("GLATTEIS", any(w in _wt(x) for w in ("GLATTEIS", "EISREGEN")))) if an]
+    gefahren_orange = list(dict.fromkeys(g for g, _ in dwd_kommt))
     # Dauerregen-Regel (Rückwärtstest Dez 2023 verpasst): nur Nahbereich, nur bei vollem Boden
     max_r24 = max((orte_erg[k].get("regen_24h_mm", 0) for k in orte_erg if not k.startswith("Fern")), default=0)
     dauer_rot = voll and max_r24 >= settings.get("dauerregen_alarm", 45.0)
@@ -826,11 +831,12 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
         gl_grund = f"Glatteis-Alarm: Akute Glatteis-/Eisregengefahr bei {t_akt}°C und Niederschlag ({rot_r3h}mm/3h)!" if glatt_eigen=="ROT" else f"DWD: {dwd_text('GLATTEIS', 'EISREGEN')}. Straßen und Wege können spiegelglatt sein."
         begr = f"{begr} {gl_grund}" if rot else gl_grund
-    elif (wb_l[1]=="ORANGE" or hitze=="ORANGE") and ampel in ("GRUEN", "GELB"):
+    elif (dwd_kommt or wb_l[1]=="ORANGE" or hitze=="ORANGE") and ampel in ("GRUEN", "GELB"):
         ampel, titel = "ORANGE", "VORWARNUNG"
         teile = ([f"Waldbrandgefahr {wb_l[0]} ({trock_d} Tage trocken, Boden {max_saett}%)"] if wb_l[1]=="ORANGE" else []) + ([f"Hitze {t_akt}°C"] if hitze=="ORANGE" else [])
-        vorw = "Vorwarnung: " + " und ".join(teile) + ". Kein Unwetteralarm."
-        begr = vorw if "Alles im grünen Bereich" in begr else f"{vorw} {begr}"
+        amtlich = " und ".join(dict.fromkeys(f"{x['headline']} (ab {x['ab']})" for _, x in dwd_kommt))
+        vorw = (f"Vorwarnung: {amtlich}. Noch kein Alarm, ROT kommt frühestens {DWD_VORLAUF_H} Stunden vor Beginn." if amtlich else "") + (" " if amtlich and teile else "") + ("Vorwarnung: " + " und ".join(teile) + ". Kein Unwetteralarm." if teile else "")
+        begr = vorw if "Alles im grünen Bereich" in begr or (amtlich and begr.startswith("Amtliche DWD-Warnung aktiv")) else f"{vorw} {begr}"
     gelb_gruende += [g for g, an in (("Glätte", glatt=="GELB"), ("Waldbrand", wb_l[1]=="GELB"), ("Hitze", hitze=="GELB"), ("Spätfrost", frost_sp in ("GELB", "ROT"))) if an]
     if ampel=="GRUEN" and gelb_gruende:
         ampel, titel = "GELB", "KI-VORALARM / AUFMERKSAMKEIT"
@@ -850,10 +856,10 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     # v2.9.2 (Testplan M2): ohne einen einzigen Wetterpunkt ist das System blind -> keine erfundene Begründung
     # (vorher z. B. "Glättegefahr bei 0 °C" aus Vorbelegungen), sondern klare Meldung; GELB als Vorsicht, nie GRÜN
     if not orte_erg and ampel != "ROT":
-        ampel, titel = "GELB", "KEINE WETTERDATEN"
+        ampel, titel = "ORANGE" if dwd_kommt else "GELB", "KEINE WETTERDATEN"
         begr = ("Keine Wetterdaten: Die Wetterdienste sind gerade nicht erreichbar, die Lage kann nicht bewertet werden. "
                 + ("Radar meldet bis " + str(round(max(radar_mm.values()), 1)) + " mm/h. " if radar_mm and max(radar_mm.values()) > 0 else "")
-                + "Bitte amtliche Warnungen (DWD WarnWetter, NINA) beachten.")
+                + "Bitte amtliche Warnungen (DWD WarnWetter, NINA) beachten." + (f" {vorw}" if dwd_kommt else ""))
     # Meldungsarchiv nur EINMAL pro Lauf mit dem endgültigen Ergebnis füllen (vorher GRÜN+GELB im Wechsel)
     analog = waechter.aehnliche_lagen(heim_feat, _lade_json(daten_pfad("gelernte_ereignisse.json"), [])) if heim_feat else {"anteil_pct": None, "text": "Keine Merkmale"}
     hochgestuft = False
@@ -952,7 +958,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "aktualisiert": datetime.now().strftime("%d.%m.%Y %H:%M Uhr"), "timestamp_iso": datetime.now().isoformat(),
         "ampel": ampel, "titel": titel, "ki_begruendung": begr,
         "modell_check": f"{sum(1 for v in mod_detail.values() if v >= 2.0)}/3 Modelle Regen (ICON:{mod_detail['icon_d2']}mm, ECMWF:{mod_detail['ecmwf_ifs025']}mm, GFS:{mod_detail['gfs_seamless']}mm)",
-        "modell_status": modell_status, "gefahren_rot": gefahren_rot,
+        "modell_status": modell_status, "gefahren_rot": gefahren_rot, "gefahren_orange": gefahren_orange if ampel == "ORANGE" else [],
         "spezial_warnung": begr if ampel != "GRUEN" else "", "agrar": agrar, "gefahren_check": gefahren_check, "forecast_5d": forecast_5d, "forecast_7d": forecast_7d, "ki_mos": mos_data, "chart_24h": chart_24h,
         "gefahren_index": {"regen_wahrscheinlichkeit_prozent": ki_regen_prob, "ensemble_regen_prozent": max_eps_prob, "regen_prozent": max_risiko, "sturm_prozent": max(min(100, round((max_boeen/95)*100)), ki_sturm_pct), "hagel_prozent": max(65 if max_cape>=1500 else (35 if max_cape>=800 else 0), ki_hagel_pct), "blitz_gewitter_prozent": min(80, round((max_cape/1500)*100)), "waldbrand_prozent": round((wb_st - 1) / 4 * 100)},
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
@@ -990,7 +996,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
                                           "waldbrand": (wb_st, wb_dwd)})
     except Exception as err:
         _LOGGER.error("Sparten-Archiv: %s", err)
-    alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], rot_r3h, rot_boeen, daten_ok=daten_ok, radar_ok=radar_ok, vorwarnung=dwd_vorwarnung)
+    alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], rot_r3h, rot_boeen, daten_ok=daten_ok, radar_ok=radar_ok, vorwarnung=dwd_vorwarnung, kommt=gefahren_orange)
     helpers.melde_selbstkontrolle(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, funde)  # nach dem Alarm, sonst stört die Nachricht den Weckton
     try: helpers.pruefe_webseite(cfg_entry, upload)
     except Exception as err: _LOGGER.error("Webseiten-Prüfung: %s", err)

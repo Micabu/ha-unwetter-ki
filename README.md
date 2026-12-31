@@ -20,7 +20,7 @@ Entstanden ist sie für Sünzhausen bei Freising, die Webseite dazu: [suenzhause
 | Farbe | Bedeutung | Nachricht |
 |---|---|---|
 | 🔴 **Rot** | Akute Gefahr im Ort oder bis 5 km | Alarm mit Ton, danach höchstens stündlich eine stille Erinnerung, am Ende die Entwarnung |
-| 🟠 **Orange** | Waldbrandstufe 4–5 oder Hitze ab 35 °C | eine leise Nachricht, nie Wecker |
+| 🟠 **Orange** | Amtliche Warnung, die später ROT auslöst (mehr als 3 h vor Beginn), Waldbrandstufe 4–5 oder Hitze ab 35 °C | eine leise Nachricht, nie Wecker |
 | 🟡 **Gelb** | Hinweis, amtliche Warnung oder Unwetter im weiteren Umkreis | keine; nur bei amtlichem Regen-Unwetter eine leise Vorwarnung |
 | 🟢 **Grün** | keine Gefahr erkennbar | keine |
 

@@ -141,9 +141,32 @@ class TestDwdAbruf(Welt):
 
     def test_erst_kurz_vor_beginn_rot(self):
         st, tg = self.l(alerts=[WARN("ORKANBÖEN", onset=IN(10), expires=IN(20), severity="extreme")])
-        self.assertEqual((st["ampel"], tg, st["selbstkontrolle"]), ("GELB", "", [])); self.assertIn("(ab ", st["ki_begruendung"])
+        self.assertEqual((st["ampel"], st["titel"], st["gefahren_orange"], st["selbstkontrolle"]), ("ORANGE", "VORWARNUNG", ["STURM"], [])); self.assertIn("(ab ", st["ki_begruendung"])
+        self.assertIn("VORWARNUNG", tg); self.assertNotIn("ALARM", tg)
         st, _ = self.l(alerts=[WARN("ORKANBÖEN", "VORABINFORMATION UNWETTER vor ORKANBÖEN", onset=IN(1), expires=IN(20))]); self.assertEqual(st["ampel"], "GELB")
         st, _ = self.l(alerts=[WARN("ORKANBÖEN", onset=IN(2), expires=IN(20))]); self.assertEqual(st["ampel"], "ROT")
+
+    SPAET = lambda self, ev, **kw: [WARN(ev, onset=IN(10), expires=IN(20), **kw)]
+
+    def test_vorwarnung_einmal_dann_alarm(self):
+        """Silvester 2026: SCHWERE STURMBÖEN 26 h vorher gewarnt, 2.9.6 ging sofort auf ROT."""
+        w = self.SPAET("SCHWERE STURMBÖEN")
+        with mock.patch.object(helpers, "sende_weckruf") as laut, mock.patch.object(helpers, "sende_ha_wecker") as ha:
+            st, tg = self.l(alerts=w); self.assertEqual(st["ampel"], "ORANGE"); self.assertEqual(tg.count("VORWARNUNG"), 1)
+            for m in (10, 20, 170, 310): self.assertEqual(self.l(m, alerts=w)[1], "", "keine Wiederholung")
+            laut.assert_not_called(); ha.assert_not_called()
+            st, tg = self.l(320, alerts=[WARN("SCHWERE STURMBÖEN", onset=IN(2), expires=IN(20))])
+            self.assertEqual((st["ampel"], st["gefahren_orange"]), ("ROT", [])); self.assertIn("STURM- & ORKAN-ALARM", tg); laut.assert_called_once()
+
+    def test_vorwarnung_nur_bei_spaeterem_rot(self):
+        for ev, soll in (("STURMBÖEN", "GELB"), ("GEWITTER", "GELB"), ("STARKREGEN", "GELB"), ("EISREGEN", "ORANGE"), ("SCHWERES GEWITTER mit HAGEL", "ORANGE")):
+            self.assertEqual(self.l(alerts=self.SPAET(ev))[0]["ampel"], soll, ev)
+
+    def test_vorwarnung_bei_wechsel_und_akuter_gefahr(self):
+        w = self.SPAET("ORKANBÖEN"); self.l(alerts=w); self.l(10)
+        self.assertNotIn("VORWARNUNG", self.l(20, alerts=w)[1], "kurz verschwundene Warnung nicht neu melden")
+        self.assertIn("VORWARNUNG", self.l(30, alerts=w + self.SPAET("GLATTEIS"))[1], "neue Gefahr melden")
+        self.assertEqual(self.l(40, alerts=w, boeen=100.0)[0]["ampel"], "ROT")
 
 
 class TestMessungUndNiederschlagsart(Welt):

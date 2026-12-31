@@ -260,7 +260,7 @@ HINWEIS = "Automatische private Vorhersage, Fehlwarnungen sind möglich. Bitte a
 RADAR_AUSFALL_SEK = 2 * 3600
 VORWARNUNG_PAUSE_SEK = 3 * 3600  # dieselbe amtliche Warnung nur einmal, auch wenn der DWD sie zwischendurch erneuert
 
-def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, radar_ok=True, vorwarnung=""):
+def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, radar_ok=True, vorwarnung="", kommt=()):
     """daten_ok=False (Wetterdienste ausgefallen/Ersatzbetrieb): ein laufender Alarm wird NICHT entwarnt (v2.9.7)."""
     # v2.9.1: Testmodus hat einen eigenen Alarm-Zustand -> nach dem Test keine Entwarnung an die Gruppe
     st_f = "/config/.storage/unwetter_ki_alarm" + ("_test" if cfg.get("_testmodus") else "") + ".json"
@@ -271,8 +271,14 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, rad
         # FIX K2: Test-Alarm ändert den Alarm-Zustand nicht -> keine Entwarnung 10 min später,
         # die den Zustand zurücksetzt und den nächsten Test-Alarm freigibt
         st = {"active": False}
-    # ORANGE = Vorwarnung (Waldbrand/Hitze): EINE leise Nachricht beim Eintritt, keine Serie, kein Wecker
-    if ampel == "ORANGE" and not st.get("orange"):
+    # ORANGE = Vorwarnung (Waldbrand/Hitze, seit v3.0.0 auch amtliche Warnung mit späterem Beginn): EINE leise Nachricht, keine Serie, kein Wecker
+    if ampel == "ORANGE" and kommt:
+        alt = st.get("kommt") or {}
+        neu = [g for g in kommt if now - alt.get(g, 0) > VORWARNUNG_PAUSE_SEK]
+        if not neu or sende_telegram(cfg, f"🟠 <b>VORWARNUNG ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n<i>Der laute Alarm kommt erst, wenn es ernst wird. Bitte rechtzeitig vorbereiten.</i>", leise=True):
+            st["kommt"], st["orange"] = {**alt, **{g: now for g in kommt}}, True  # solange sie ansteht, wird nichts wiederholt
+            if typ != "TEST": _atomic_json_write(st_f, st)
+    elif ampel == "ORANGE" and not st.get("orange"):
         sende_telegram(cfg, f"🟠 <b>VORWARNUNG ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{begr}\n<i>Kein Unwetteralarm, nur zur Information.</i>", leise=True)
         st["orange"] = True
         _atomic_json_write(st_f, st)
@@ -329,8 +335,9 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, rad
         _atomic_json_write(st_f, st)  # erst nach 3 ruhigen Läufen entwarnen, sonst Alarm/Entwarnung im Wechsel
     elif st.get("active"):
         for k in ("ruhig_seit", "ohne_daten", "offen", "radar_weg"): st.pop(k, None)
-        sende_telegram(cfg, f"✅ <b>ENTWARNUNG:</b> Akute Unwettergefahr ist vorüber.")
-        sende_weckruf(cfg, "✅ Entwarnung", "Akute Unwettergefahr ist vorüber.", leise=True)
+        rest = f" Es gilt aber weiter eine Vorwarnung: {begr}" if ampel == "ORANGE" and kommt else ""
+        sende_telegram(cfg, f"✅ <b>ENTWARNUNG:</b> Akute Unwettergefahr ist vorüber.{rest}")
+        sende_weckruf(cfg, "✅ Entwarnung", f"Akute Unwettergefahr ist vorüber.{rest}", leise=True)
         st.update({"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""})
         _atomic_json_write(st_f, st)
 
