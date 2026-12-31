@@ -96,6 +96,8 @@ def unterseiten(T, da):
             a["cards"] = [c for c in a["cards"] if c not in treffer]
             if "lernen" in v and treffer: v["lernen"]["sections"].append({"type": "grid", "column_span": 2, "cards": [{**c, **VOLL} for c in treffer]})
         v["heute"] = {**ki, "max_columns": 2, "sections": [a for a in teile if a not in archiv]}
+    for c in v.get("radar", {}).get("cards", []):            # Marke saß 4,5 km daneben (nordöstlich)
+        if "center_latitude" in c: c.update(center_latitude=48.388, center_longitude=11.6593, marker_latitude=48.388, marker_longitude=11.6593)
     fertig = []
     for g in T["gruppen"]:
         for p in g["p"]:

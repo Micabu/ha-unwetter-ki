@@ -52,7 +52,7 @@
    "ic": "battery-charging-high",
    "c": "#7ed957",
    "farbe": "light-green",
-   "live": "{{ states('sensor.usv_status') }} · Akku {% set x = states('sensor.usv_akku_rest') %}{{ (x | float | round(0) | string).replace('.', ',') if x | is_number else '–' }} % · {% set x = states('sensor.usv_verbrauch_leistung') %}{{ (x | float | round(0) | string).replace('.', ',') if x | is_number else '–' }} W",
+   "live": "{{ 'Netz ok' if states('sensor.usv_status') == 'Online' else states('sensor.usv_status') }} · Akku {% set x = states('sensor.usv_akku_rest') if has_value('sensor.usv_akku_rest') else states('sensor.usv_batterie_ladung') %}{{ (x | float | round(0) | string).replace('.', ',') if x | is_number else '–' }} % · {% set x = states('sensor.usv_verbrauch_leistung') %}{{ (x | float | round(0) | string).replace('.', ',') if x | is_number else '–' }} W",
    "p": [
     "usv"
    ]
@@ -117,7 +117,7 @@
     ],
     [
      "Punkt in der Mitte",
-     "Das ist Sünzhausen. Die Ringe zeigen die Entfernung."
+     "Das ist Sünzhausen."
     ]
    ],
    "stellen": [
