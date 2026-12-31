@@ -1,0 +1,566 @@
+{
+ "gruppen": [
+  {
+   "t": "Wetterlage",
+   "ic": "weather-lightning-rainy",
+   "c": "#35c4ff",
+   "farbe": "cyan",
+   "live": "Regen nächste 3 h: {% set x = states('sensor.unwetter_ki_sunzhausen_sunzhausen_regen_vorschau_3h') %}{{ (x | float | round(1) | string).replace('.', ',') if x | is_number else '–' }} mm · Böen {% set x = states('sensor.unwetter_ki_sunzhausen_sunzhausen_max_windboen') %}{{ (x | float | round(0) | string).replace('.', ',') if x | is_number else '–' }} km/h",
+   "p": [
+    "lage",
+    "radar",
+    "verlauf"
+   ]
+  },
+  {
+   "t": "Messwerte",
+   "ic": "home-thermometer",
+   "c": "#2ee59d",
+   "farbe": "green",
+   "live": "Garten {% set x = states('sensor.funk_bresser_temperature') %}{{ (x | float | round(1) | string).replace('.', ',') if x | is_number else '–' }} °C · Regen jetzt {% set x = states('sensor.regen_live_bresser') %}{{ (x | float | round(1) | string).replace('.', ',') if x | is_number else '–' }} mm/h",
+   "p": [
+    "garten",
+    "regen",
+    "strassen"
+   ]
+  },
+  {
+   "t": "KI",
+   "ic": "brain",
+   "c": "#b48cff",
+   "farbe": "deep-purple",
+   "live": "Prüfnote gestern {% set x = states('sensor.unwetter_ki_sunzhausen_wachter_ki_prufnote_gestern') %}{{ (x | float | round(0) | string).replace('.', ',') if x | is_number else '–' }} · Vertrauen {% set x = states('sensor.unwetter_ki_sunzhausen_wachter_ki_vertrauen_in_die_ampel') %}{{ (x | float | round(0) | string).replace('.', ',') if x | is_number else '–' }} %",
+   "p": [
+    "heute",
+    "archiv",
+    "lernen"
+   ]
+  },
+  {
+   "t": "Dorf",
+   "ic": "account-group",
+   "c": "#ffb74d",
+   "farbe": "orange",
+   "live": "{% set n = states('sensor.alarm_teilnehmer_gesamt') %}{{ n ~ ' Handys angemeldet' if n | is_number else 'Alarm-Handys verwalten' }}{% set i = states('sensor.ideenkasten_neu') %}{{ ' · ' ~ i ~ ' neue Ideen' if i | is_number }}",
+   "p": [
+    "teilnehmer",
+    "ideen"
+   ]
+  },
+  {
+   "t": "Strom",
+   "ic": "battery-charging-high",
+   "c": "#7ed957",
+   "farbe": "light-green",
+   "live": "{{ states('sensor.usv_status') }} · Akku {% set x = states('sensor.usv_akku_rest') %}{{ (x | float | round(0) | string).replace('.', ',') if x | is_number else '–' }} % · {% set x = states('sensor.usv_verbrauch_leistung') %}{{ (x | float | round(0) | string).replace('.', ',') if x | is_number else '–' }} W",
+   "p": [
+    "usv"
+   ]
+  },
+  {
+   "t": "Einstellungen",
+   "ic": "tune-variant",
+   "c": "#a9bac9",
+   "farbe": "blue-grey",
+   "live": "Auto-Lernen {{ 'an' if is_state('switch.unwetter_ki_sunzhausen_sunzhausen_ki_auto_lernmodus', 'on') else 'aus' }}{% set n = states.switch | selectattr('entity_id', 'search', 'unwetter_ki.*ki_sperre') | selectattr('state', 'eq', 'on') | list | count %} · {{ n }} Grenzwerte gesperrt",
+   "p": [
+    "steuerung",
+    "grenzwerte"
+   ]
+  }
+ ],
+ "seiten": {
+  "lage": {
+   "t": "Lage",
+   "ic": "shield-check",
+   "kurz": "Ampel, Begründung, Messwerte und alle Gefahren auf einen Blick",
+   "um": "Die wichtigste Seite. Hier steht, ob gerade Gefahr droht und warum der Wächter so entschieden hat.",
+   "sehen": [
+    [
+     "Ampel",
+     "Grün: ruhig. Gelb: aufpassen. Orange: leise Vorwarnung, zum Beispiel Hitze oder Waldbrand. Rot: akute Gefahr, dann geht der Alarm raus."
+    ],
+    [
+     "Begründung",
+     "Der Satz unter der Ampel nennt den Grund, zum Beispiel starken Regen auf nassem Boden."
+    ],
+    [
+     "Update",
+     "Uhrzeit der letzten Prüfung. Der Wächter prüft alle 10 Minuten. Rot heißt: seit über 25 Minuten nichts Neues."
+    ],
+    [
+     "Kontrolllicht",
+     "Prüft, ob die Daten stimmig sind. Gelb oder Rot heißt: Den Werten gerade nicht blind vertrauen."
+    ],
+    [
+     "Spritzwetter und Abspülrisiko",
+     "Für den Acker: ob Wind, Regen und Temperatur zum Spritzen passen und ob Erde abgeschwemmt werden kann."
+    ]
+   ],
+   "stellen": [
+    [
+     "Zeitraum der Diagramme",
+     "Auswahl",
+     "Stunde, Tag, Woche, Monat oder Jahr. Ändert nur die Anzeige."
+    ]
+   ]
+  },
+  "radar": {
+   "t": "Radar",
+   "ic": "radar",
+   "kurz": "Regenkarte: Wo regnet es gerade und wohin zieht es?",
+   "um": "Die Karte zeigt den Regen rund um Sünzhausen als bewegtes Bild.",
+   "sehen": [
+    [
+     "Farben",
+     "Je kräftiger die Farbe, desto stärker der Regen. Die Farbskala steht auf der Karte."
+    ],
+    [
+     "Punkt in der Mitte",
+     "Das ist Sünzhausen. Die Ringe zeigen die Entfernung."
+    ]
+   ],
+   "stellen": [
+    [
+     "Abspielen und Zoomen",
+     "Karte",
+     "Ändert nur die Ansicht. Der Wächter rechnet mit eigenen Radardaten vom Deutschen Wetterdienst."
+    ]
+   ]
+  },
+  "verlauf": {
+   "t": "Verlauf",
+   "ic": "chart-line",
+   "kurz": "Diagramme: Gefahren, Boden, Regen und Böen der letzten Tage",
+   "um": "Hier siehst du, wie sich alles entwickelt hat.",
+   "sehen": [
+    [
+     "Gefahren (5 Tage)",
+     "Wann welche Gefahr auf Gelb oder Rot stand."
+    ],
+    [
+     "Bodensättigung (30 Tage)",
+     "Wie voll der Boden mit Wasser ist. Bei hohen Werten läuft Regen eher ab, statt zu versickern."
+    ],
+    [
+     "Regen-Vorschau und Böen (30 Tage)",
+     "Womit der Wächter in den letzten Wochen gerechnet hat."
+    ]
+   ],
+   "stellen": []
+  },
+  "garten": {
+   "t": "Garten",
+   "ic": "weather-partly-cloudy",
+   "kurz": "Deine Wetterstationen, Luftdruck, Funk und Batterien",
+   "um": "Das messen deine eigenen Geräte. Der Alarm rechnet mit diesen Werten noch nicht.",
+   "sehen": [
+    [
+     "Bresser",
+     "Temperatur, Feuchte, Wind, Böen und UV aus dem Garten."
+    ],
+    [
+     "Luftdruck",
+     "Fällt er schnell, kommt oft Wind oder Regen. Ein plötzlicher Sprung nach oben passt zu einer Gewitterfront."
+    ],
+    [
+     "Alte Station",
+     "Zum Vergleich mit der Bresser."
+    ],
+    [
+     "Funk und Batterien",
+     "Signal über 10 dB ist gut. „Wechseln“ heißt: Batterie tauschen."
+    ]
+   ],
+   "stellen": [
+    [
+     "Nummern der Funk-Sensoren",
+     "Textfeld",
+     "Nach einem Batteriewechsel bekommt ein Sensor eine neue Nummer. Sie trägt sich nach 30 bis 45 Minuten selbst ein. Nur eintippen, wenn das nicht klappt.",
+     "Immer nur einen Sensor pro Stunde wechseln."
+    ]
+   ]
+  },
+  "regen": {
+   "t": "Regen",
+   "ic": "weather-pouring",
+   "kurz": "Deine drei Regenmesser live, pro Stunde und pro Tag",
+   "um": "Alle drei Regenmesser nebeneinander. So fällt sofort auf, wenn einer falsch misst.",
+   "sehen": [
+    [
+     "Regen jetzt",
+     "In Millimeter pro Stunde. 1 mm ist 1 Liter Wasser auf einem Quadratmeter."
+    ],
+    [
+     "Mengen",
+     "Was in den letzten 10 und 60 Minuten und heute gefallen ist."
+    ],
+    [
+     "Letzter Funk",
+     "Wann der Messer sich zuletzt gemeldet hat. Ein Warnzeichen kommt nach 15 Minuten Stille."
+    ]
+   ],
+   "stellen": [
+    [
+     "Regenmesser-Test",
+     "Knopf",
+     "Öffnet die Testseite: Reset, Start, Wasser einfüllen, 3 Minuten warten, Stopp. Danach siehst du, ob der Messer richtig zählt.",
+     "Das Testwasser zählt bei den Regenmengen mit."
+    ]
+   ]
+  },
+  "strassen": {
+   "t": "Straßen",
+   "ic": "road-variant",
+   "kurz": "Messstellen an Straßen: Glätte, Regen, Böen, Sicht",
+   "um": "Messstellen des Deutschen Wetterdienstes an Straßen im Umkreis von 15 km. Nur zur Anzeige, sie lösen keinen Alarm aus.",
+   "sehen": [
+    [
+     "Oben",
+     "Der jeweils stärkste Wert und die Station dazu, zum Beispiel die kälteste Fahrbahn."
+    ],
+    [
+     "Tabellen",
+     "Alle Stationen, die nächste zuerst. Ein Strich heißt: Diese Station misst den Wert nicht."
+    ],
+    [
+     "Fahrbahnzustand",
+     "Trocken, feucht, nass oder Eis. Zuverlässiger als der Wasserfilm."
+    ],
+    [
+     "Datenabruf",
+     "Grüner Punkt: Werte sind frisch. Rot: nicht geladen oder überfällig."
+    ]
+   ],
+   "stellen": []
+  },
+  "heute": {
+   "t": "Heute",
+   "ic": "clipboard-check",
+   "kurz": "Wie sicher ist die Ampel? Schalter der Wächter-KI",
+   "um": "Die Wächter-KI ist die Zweitmeinung. Sie prüft, wie gut Vorhersage und Messung zusammenpassen.",
+   "sehen": [
+    [
+     "Prüfnote gestern",
+     "0 bis 100 Punkte. Abzug gibt es zum Beispiel für ausgefallene Prüfungen, fragliche Ampeln oder übersehenen Regen."
+    ],
+    [
+     "Vertrauen in die Ampel",
+     "Je höher, desto besser passen die Quellen zusammen. Die Gründe stehen darunter."
+    ],
+    [
+     "Radar-Vorschau",
+     "Regen, der in den nächsten 60 Minuten erwartet wird."
+    ]
+   ],
+   "stellen": [
+    [
+     "Modelle nach Treffsicherheit gewichten",
+     "Schalter",
+     "An: Das Wettermodell, das zuletzt am besten lag, zählt mehr. Aus: Es gelten nur deine eigenen Anteile."
+    ],
+    [
+     "Darf Ampel auf Gelb hochstufen",
+     "Schalter",
+     "An: Die KI darf aus Grün ein Gelb machen, wenn ähnliche Lagen früher oft schlimm endeten. Rot kann sie damit nie auslösen."
+    ],
+    [
+     "Tagesbericht an mich",
+     "Schalter",
+     "An: Du bekommst morgens um 06:05 Uhr den Prüfbericht. Er geht nur an dich, nie ins Dorf."
+    ]
+   ]
+  },
+  "archiv": {
+   "t": "Archiv",
+   "ic": "archive-search",
+   "kurz": "Prüfberichte vergangener Tage nachlesen",
+   "um": "Jeden Morgen um 06:05 Uhr entsteht ein Bericht über den Vortag. Hier kannst du alle nachlesen.",
+   "sehen": [
+    [
+     "Bericht",
+     "Note, Ampel-Zeiten und ob die Messung die Entscheidung bestätigt hat."
+    ]
+   ],
+   "stellen": [
+    [
+     "Tag auswählen",
+     "Auswahl",
+     "Zeigt den Bericht dieses Tages. Ändert sonst nichts."
+    ]
+   ]
+  },
+  "lernen": {
+   "t": "Lernen",
+   "ic": "school",
+   "kurz": "Wie gut erkennt die KI Flut, Sturm und Hagel?",
+   "um": "Hier steht, was die KI in der letzten Nacht gelernt hat und wie gut sie echte Unwettertage erkennt.",
+   "sehen": [
+    [
+     "Trefferwert (AUC)",
+     "0,5 ist geraten, 1,0 ist perfekt. Ab etwa 0,8 ist er brauchbar."
+    ],
+    [
+     "Fehlalarme",
+     "Wie oft die KI gewarnt hätte, obwohl nichts war."
+    ],
+    [
+     "Treffsicherheit der Wettermodelle",
+     "Welches Modell in den letzten 30 Tagen beim Regen am besten lag."
+    ]
+   ],
+   "stellen": []
+  },
+  "teilnehmer": {
+   "t": "Alarm-Teilnehmer",
+   "ic": "bell-ring",
+   "kurz": "Wer bekommt den lauten Alarm? Handys verwalten und testen",
+   "um": "Alle Handys, die bei Rot laut klingeln.",
+   "sehen": [
+    [
+     "Liste",
+     "Name, Handy, dabei seit wann und ob der Probealarm zu hören war."
+    ],
+    [
+     "Brauchen Hilfe",
+     "Handys, bei denen etwas nicht klappt, zum Beispiel weil die App gelöscht wurde."
+    ]
+   ],
+   "stellen": [
+    [
+     "Neue annehmen",
+     "Schalter",
+     "Aus: Niemand kann sich mehr neu anmelden. Wer schon dabei ist, bleibt dabei."
+    ],
+    [
+     "Probealarm",
+     "Knopf",
+     "Lässt nur das ausgewählte Handy laut klingeln."
+    ],
+    [
+     "Entfernen",
+     "Knopf",
+     "Löscht das ausgewählte Handy.",
+     "Es bekommt danach keinen lauten Alarm mehr."
+    ],
+    [
+     "Namen ändern",
+     "Knopf",
+     "Handy auswählen, Namen eintippen, dann drücken."
+    ],
+    [
+     "Neu eintragen",
+     "Knopf",
+     "Für Leute ohne Telegram: Name und Schlüssel eintippen. Das Handy klingelt zur Probe."
+    ],
+    [
+     "Probealarm an ALLE",
+     "Knopf",
+     "Testet alle Handys auf einmal.",
+     "Das ganze Dorf klingelt. Vorher ankündigen!"
+    ]
+   ]
+  },
+  "ideen": {
+   "t": "Ideenkasten",
+   "ic": "lightbulb-on",
+   "kurz": "Vorschläge und Kritik von der Webseite",
+   "um": "Hier landet, was Besucher über die Webseite vorschlagen. Die Seite kommt um den 5. Januar dazu.",
+   "sehen": [
+    [
+     "Neu, vorgemerkt, erledigt",
+     "Wie viele Vorschläge es je Stand gibt."
+    ]
+   ],
+   "stellen": [
+    [
+     "Vormerken",
+     "Knopf",
+     "Merkt den ausgewählten Vorschlag für später."
+    ],
+    [
+     "Erledigt",
+     "Knopf",
+     "Hakt den Vorschlag ab."
+    ],
+    [
+     "Löschen",
+     "Knopf",
+     "Entfernt den Vorschlag.",
+     "Endgültig, er lässt sich nicht zurückholen."
+    ]
+   ]
+  },
+  "usv": {
+   "t": "Notstrom (USV)",
+   "ic": "transit-connection-variant",
+   "kurz": "Netz, Akku und Verbrauch: Wie lange hält der Strom?",
+   "um": "Der Notstrom-Akku hält Wächter und Internet am Laufen, wenn der Strom ausfällt.",
+   "sehen": [
+    [
+     "Energiefluss",
+     "Grün: Strom kommt aus dem Netz. Orange: Akku-Betrieb. Rot: Akku fast leer."
+    ],
+    [
+     "Akku und Restzeit",
+     "Die Restzeit ist eine Schätzung aus Akkustand und Verbrauch. Bei rund 35 Watt hält ein voller Akku etwa 3 Stunden."
+    ],
+    [
+     "Zähler",
+     "Wie oft der Strom ausgefallen ist und wie lange der Akku einspringen musste."
+    ]
+   ],
+   "stellen": []
+  },
+  "steuerung": {
+   "t": "Steuerung",
+   "ic": "toggle-switch",
+   "kurz": "KI einstellen, Aktionen starten, Testalarm, Webseite",
+   "um": "Die Schaltzentrale. Was du hier änderst, wirkt sofort oder bei der nächsten Prüfung.",
+   "sehen": [
+    [
+     "Gewichtung der Wettermodelle",
+     "Wie viel jedes Modell gerade zählt. Balken: gilt jetzt. Weißer Strich: dein Standard."
+    ],
+    [
+     "Zuletzt gemeldet und Aufrufe",
+     "Wann die Webseite zuletzt neue Werte bekam und wie oft sie besucht wurde."
+    ]
+   ],
+   "stellen": [
+    [
+     "Auto-Lernmodus",
+     "Schalter",
+     "An: Die KI lernt jede Nacht um 03:00 Uhr neu. Empfehlung: anlassen."
+    ],
+    [
+     "Empfindlichkeit",
+     "Regler, 10 bis 100 %",
+     "Wie stark das von der KI geschätzte Risiko zählt. 50 % ist normal. Höher: warnt früher, aber auch öfter umsonst. Deine Grenzwerte bleiben gleich."
+    ],
+    [
+     "Modell-Entscheidung",
+     "Auswahl",
+     "Gilt für die Regenmenge in 3 Stunden. KI-Gewichtet: Mischung nach Anteilen. Vorsichtig: Das Modell mit dem meisten Regen zählt. Konservativ: Der mittlere Wert zählt."
+    ],
+    [
+     "Feinjustierung",
+     "Auswahl",
+     "Aktiv: Ist der Boden zu nass, verkrustet oder gefroren, reicht für Rot schon weniger Regen (12 mm in 1 Stunde oder 18 mm in 3 Stunden). Manuell: Diese Absenkung ist aus."
+    ],
+    [
+     "Standard der Wettermodelle",
+     "Karte antippen",
+     "Dein Ausgangswert für ICON-D2, ECMWF und GFS. Je mehr Regen gemessen wird, desto mehr zählt die gemessene Treffsicherheit."
+    ],
+    [
+     "Jetzt prüfen",
+     "Knopf",
+     "Startet sofort eine Prüfung, statt bis zu 10 Minuten zu warten."
+    ],
+    [
+     "KI trainieren",
+     "Knopf",
+     "Lernt sofort neu. Läuft im Hintergrund, höchstens einmal in 30 Minuten."
+    ],
+    [
+     "Vorfall melden",
+     "Knopf",
+     "Merkt die Zeit von 6 Stunden vor bis 6 Stunden nach jetzt als Flut-Ereignis, die KI lernt daraus.",
+     "Nur bei echtem Hochwasser drücken, sonst lernt sie etwas Falsches."
+    ],
+    [
+     "Update holen",
+     "Knopf",
+     "Startet das Update-Skript für GitHub.",
+     "Bitte nicht zum Ausprobieren drücken."
+    ],
+    [
+     "Jährlicher Testalarm",
+     "Schalter, Tag und Monat",
+     "Schickt einmal im Jahr an diesem Tag einen Testalarm.",
+     "Der geht an alle, auch ins Dorf."
+    ],
+    [
+     "Telegram-Test und Alarm-Test",
+     "Knopf",
+     "Prüft, ob Nachrichten ankommen.",
+     "Geht nur an dich, solange der Test-Chat eingetragen ist. Ohne ihn geht er an alle."
+    ],
+    [
+     "Farbschema der Webseite",
+     "Auswahl",
+     "Dunkel, Hell oder Kontrast."
+    ]
+   ]
+  },
+  "grenzwerte": {
+   "t": "Grenzwerte",
+   "ic": "ruler",
+   "kurz": "Ab wann wird die Ampel Gelb oder Rot?",
+   "um": "Hier legst du fest, ab welchen Werten der Wächter warnt. Kleinerer Wert: warnt früher und öfter. Größerer Wert: warnt später und seltener.",
+   "sehen": [
+    [
+     "KI",
+     "Mit diesem Wert rechnet der Wächter gerade."
+    ],
+    [
+     "Standard",
+     "Dein eigener Wert."
+    ]
+   ],
+   "stellen": [
+    [
+     "Standard mit + und −",
+     "Regler",
+     "Gilt nur, wenn das Schloss an ist. Sonst nimmt der Wächter den KI-Wert."
+    ],
+    [
+     "Sperre (Schloss)",
+     "Schalter",
+     "An (rot): Dein Standard gilt, die KI darf diesen Wert nicht ändern."
+    ],
+    [
+     "Boden zu nass",
+     "50 bis 98 %",
+     "Ab hier gilt der Boden als voll. Regen läuft dann eher ab."
+    ],
+    [
+     "Boden zu trocken",
+     "10 bis 35 %",
+     "Darunter gilt der Boden als verkrustet, wenn es mindestens 5 Tage trocken war. Hier warnt ein größerer Wert früher."
+    ],
+    [
+     "Regen 3 Stunden, Gelb",
+     "2 bis 25 mm",
+     "Ab dieser Menge wird die Ampel Gelb."
+    ],
+    [
+     "Starkregen 1 Stunde, Rot",
+     "8 bis 45 mm",
+     "Kurzer, heftiger Regen: ab hier Alarm."
+    ],
+    [
+     "Regensumme 3 Stunden, Rot",
+     "10 bis 60 mm",
+     "Regen, der sich aufsummiert: ab hier Alarm."
+    ],
+    [
+     "Sturm, Gelb und Rot",
+     "40 bis 80 und 65 bis 130 km/h",
+     "Böen, ab denen gewarnt oder alarmiert wird."
+    ],
+    [
+     "Dauerregen 24 Stunden, Gelb und Rot",
+     "15 bis 80 und 25 bis 120 mm",
+     "Zählt nur, wenn der Boden schon voll ist. Hier gibt es keinen KI-Wert, dein Standard gilt immer."
+    ],
+    [
+     "Spritz-Wind-Limit",
+     "8 bis 25 km/h",
+     "Nur für den Acker: Darüber zeigt Spritzwetter „ungünstig“. Hat nichts mit dem Alarm zu tun."
+    ]
+   ]
+  }
+ }
+}
