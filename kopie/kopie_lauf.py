@@ -3,6 +3,7 @@
 
   python3 kopie_lauf.py            ein Lauf (macht Home Assistant alle 20 Minuten)
   python3 kopie_lauf.py --probe    Ausfälle nachstellen (normal, ohne Open-Meteo, ohne Heimatpunkt, ohne alles)
+  python3 kopie_lauf.py --zugbahn  nur die Zugbahn aus dem Radar (macht Home Assistant alle 5 Minuten)
   python3 kopie_lauf.py --stand    Zusammenfassung der bisherigen Vergleiche
 
 Sicherungen: liest den laufenden Wächter nur, schreibt nur in den eigenen Ordner, kennt weder Telegram- noch GitHub-Zugang.
@@ -15,6 +16,7 @@ CONFIG = os.path.dirname(ORDNER)                      # /config
 QUELLE = os.path.join(ORDNER, "unwetter_ki")          # der neue Stand, unverändert
 DATEN, PROTOKOLL = os.path.join(ORDNER, "daten"), os.path.join(ORDNER, "protokoll")
 LIVE_STORE, LIVE_LERN = os.path.join(CONFIG, ".storage"), os.path.join(CONFIG, "unwetter_ki_daten")
+ERGEBNIS, ZUGBAHN = os.path.join(DATEN, "ergebnis.json"), os.path.join(PROTOKOLL, "zugbahn.csv")
 VERGLEICH, NACHRICHTEN = os.path.join(PROTOKOLL, "vergleich.csv"), os.path.join(PROTOKOLL, "nachrichten.csv")
 ERLAUBT = ("api.open-meteo.com", "ensemble-api.open-meteo.com", "api.brightsky.dev", "opendata.dwd.de", "www.hnd.bayern.de")
 SPALTEN = ["zeit", "live_zeit", "live", "kopie", "gleich", "live_1h", "kopie_1h", "live_3h", "kopie_3h", "live_boeen", "kopie_boeen",
@@ -73,7 +75,7 @@ def vorbereiten(daten):
     # Code mit eigenen Pfaden erzeugen und prüfen, dass kein Live-Pfad übrig ist
     ziel = os.path.join(daten, "code", "unwetter_ki")
     os.makedirs(ziel, exist_ok=True)
-    for fn in ("__init__.py", "anmeldung.py", "const.py", "database.py", "helpers.py", "ki_modell.py", "rueckmeldung.py", "sparten.py", "strasse.py", "waechter.py"):
+    for fn in ("__init__.py", "anmeldung.py", "const.py", "database.py", "helpers.py", "ki_modell.py", "rueckmeldung.py", "sparten.py", "strasse.py", "waechter.py", "zugbahn.py"):
         with open(os.path.join(QUELLE, fn), encoding="utf-8") as f:
             text = f.read()
         text = text.replace("/config/.storage", store).replace("/config/unwetter_ki_daten", lern)
@@ -142,7 +144,7 @@ def einstellungen(daten):
          "sturm_alarm": 85.0, "spritz_wind": 15.0, "dauerregen_hinweis": 30.0, "dauerregen_alarm": 45.0, "empfindlichkeit": 50.0,
          "strategie": "KI-Gewichtet", "auto_ki": "Aktiv (Guardrails)", "design": "Dunkel"}
     s.update(lies(os.path.join(daten, "storage", "unwetter_ki_settings.json"), {}))
-    return {**s, "testmodus": False, "test_lage": "Keine", "test_alarm_aktiv": False}
+    return {**s, "zugbahn_alarm": True, "testmodus": False, "test_lage": "Keine", "test_alarm_aktiv": False}
 
 
 def live_entscheidung():
@@ -184,6 +186,9 @@ def lauf():
         except Exception as err:
             zeile(os.path.join(PROTOKOLL, "fehler.csv"), ["zeit", "fehler"], [zeit, f"Tagesjob: {err!r}"])
         st = uk._berechne_ki_daten(eintrag(), s)
+        with open(ERGEBNIS + ".tmp", "w", encoding="utf-8") as f:   # komplettes Ergebnis für den Lagebericht der Sprach-KI
+            json.dump(st, f, ensure_ascii=False, default=str)
+        os.replace(ERGEBNIS + ".tmp", ERGEBNIS)
         for x in st.get("selbstkontrolle", []):
             zeile(NACHRICHTEN, ["zeit", "nachricht (nicht gesendet)"], [zeit, f"[Selbstkontrolle, nur an dich] Ampel {st['ampel']}: {x['text']}"])
         lz, la, l1, l3, lb, lr = live_entscheidung()
@@ -197,6 +202,27 @@ def lauf():
         zeile(VERGLEICH, SPALTEN, [zeit] + [""] * 14 + [round(time.time() - t0), "", repr(err)[:300]])
         traceback.print_exc()
         sys.exit(1)
+
+
+def zugbahn():
+    """Nur die Zugbahn rechnen. Protokolliert jeden Wechsel der Stufe und jede Schlussmeldung; gesendet wird nichts."""
+    vorbereiten(DATEN)
+    absichern()
+    lade_waechter(DATEN)
+    from unwetter_ki import zugbahn as zb
+    cfg, merker = eintrag(), os.path.join(DATEN, "zugbahn_notiert.json")
+    vorher = lies(merker, {})
+    e = zb.lauf(cfg["latitude"], cfg["longitude"])
+    zeit, kopf = f"{datetime.now():%Y-%m-%d %H:%M}", ["zeit", "stufe", "text", "eigene Rechnung", "DWD-Vorschau"]
+    ende = e.get("beendet") or {}
+    if ende.get("id") and ende["id"] != vorher.get("ende"):
+        zeile(ZUGBAHN, kopf, [zeit, "ENDE", ende["text"], "", ""])
+    if e["stufe"] != "UNBEKANNT":
+        with open(merker, "w", encoding="utf-8") as f:
+            json.dump({"stufe": e["stufe"], "ende": ende.get("id") or vorher.get("ende")}, f)
+    if e["stufe"] not in (vorher.get("stufe", "KEINE"), "UNBEKANNT"):
+        zeile(ZUGBAHN, kopf, [zeit, e["stufe"], e["text"], json.dumps(e["eigen"], ensure_ascii=False), json.dumps(e["dwd"], ensure_ascii=False)])
+    print(f"{zeit} Zugbahn {e['stufe']}: {e['text']} (Radarbild {e['stand']}, {e['zellen']} Zellen)")
 
 
 def probe():
@@ -231,6 +257,29 @@ def stand():
     for x in [x for x in r if x["gleich"] == "NEIN" or x["fehler"]][-8:]:
         print(f"{x['zeit']} Original {x['live']} / Kopie {x['kopie']}: {(x['fehler'] or x['begruendung_kopie'])[:110]}")
     strassenstand(r)
+    zugbahnstand()
+
+
+def zugbahnstand():
+    """Zugbahn: Zahl der Auslösungen und wie gut eigene Rechnung und DWD-Vorschau die nächste Stunde getroffen haben."""
+    try:
+        con = sqlite3.connect(f"file:{os.path.join(DATEN, 'lernen', 'pruef_archiv.db')}?mode=ro", uri=True, timeout=20)
+        r = con.execute("SELECT zeit, stufe, eigen_mm, dwd_mittel, regen_jetzt, ende FROM zugbahn ORDER BY zeit").fetchall()
+        con.close()
+    except sqlite3.OperationalError:
+        return print("Zugbahn: noch keine Werte")
+    if not r:
+        return print("Zugbahn: noch keine Werte")
+    wechsel = lambda s: sum(x[1] == s and (i == 0 or r[i - 1][1] != s) for i, x in enumerate(r))
+    print(f"Zugbahn: {len(r)} Radarbilder seit {r[0][0].replace('T', ' ')} UTC, {wechsel('ORANGE')}-mal ORANGE, {wechsel('ROT')}-mal ROT, {sum(bool(x[5]) for x in r)} Schlussmeldungen")
+    jetzt = {datetime.fromisoformat(x[0]): x[4] or 0.0 for x in r}
+    for name, k in (("Eigene Rechnung", 2), ("DWD-Vorschau", 3)):
+        d = []
+        for x in r:
+            folge = [jetzt.get(datetime.fromisoformat(x[0]) + timedelta(minutes=5 * i)) for i in range(1, 13)]
+            if x[k] is not None and None not in folge and max(x[k], sum(folge) / 12) >= 0.5:
+                d.append(abs(x[k] - sum(folge) / 12))
+        print(f"  {name}: " + (f"im Mittel {sum(d) / len(d):.1f} mm daneben ({len(d)} Regenstunden geprüft)" if d else "noch kein Regen zum Prüfen"))
 
 
 def strassenstand(r):
@@ -263,6 +312,9 @@ def strassenstand(r):
 def main():
     if "--stand" in sys.argv:
         return stand()
+    if "--zugbahn" in sys.argv:
+        sperre = os.path.join(ORDNER, "lauf.sperre")   # der große Lauf rechnet die Zugbahn selbst mit
+        return print("Der große Lauf ist gerade dran") if os.path.exists(sperre) and time.time() - os.path.getmtime(sperre) < 1080 else zugbahn()
     if "--probe" in sys.argv:
         return probe()
     # nie zwei Läufe gleichzeitig; eine Sperre älter als 18 Minuten stammt von einem abgebrochenen Lauf

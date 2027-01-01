@@ -364,7 +364,7 @@ def letzte_ampeln(stunden=ROT_DAUER_H + 1, pfad=None):
         con.close()
 
 
-def pruefe_entscheidung(ampel, orte, radar, nc60, messung, cape, dwd, s, boeen_faktor, boden_extrem, glatt_eigen, gelb_gruende, verlauf, dwd_grund=""):
+def pruefe_entscheidung(ampel, orte, radar, nc60, messung, cape, dwd, s, boeen_faktor, boden_extrem, glatt_eigen, gelb_gruende, verlauf, dwd_grund="", zug_grund=""):
     """Rechnet jede Ampel unabhängig aus den Einzelwerten nach und meldet Widersprüche. Senkt oder hebt die Ampel nie.
     Anlass 27.12.2026: ROT "Schwere Böen bis 29 km/h (Schwelle 82)" fiel niemandem auf, weil nur die Daten geprüft wurden."""
     funde = []
@@ -387,7 +387,7 @@ def pruefe_entscheidung(ampel, orte, radar, nc60, messung, cape, dwd, s, boeen_f
         (boden >= s["boden_schwelle"] and regen_24h >= s.get("dauerregen_alarm", 45.0), f"Dauerregen {z(regen_24h)} mm in 24 h"),
         (boeen >= s["sturm_alarm"], f"Böen {z(boeen)} km/h (Grenze {z(s['sturm_alarm'])})"),
         (cape >= 1500 and (regen_3h >= 3 or regen_1h >= 2), "Gewitterenergie und Regen"),
-        (risiko >= 80 and (regen_3h >= 8 or regen_1h >= 5), f"KI-Risiko {z(risiko)} %"), (glatt_eigen == "ROT", "Glatteis")) if an]
+        (risiko >= 80 and (regen_3h >= 8 or regen_1h >= 5), f"KI-Risiko {z(risiko)} %"), (glatt_eigen == "ROT", "Glatteis"), (bool(zug_grund), zug_grund)) if an]
     akut = [x for x in dwd if not x.get("spaeter")]
     werte = f"Eigene Werte: Böen {z(boeen)} km/h (Grenze {z(s['sturm_alarm'])}), Regen {z(regen_1h)} mm/h (Grenze {z(g1)})"
     if ampel == "ROT" and not eigene:

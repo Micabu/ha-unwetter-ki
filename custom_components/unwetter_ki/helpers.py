@@ -260,7 +260,12 @@ HINWEIS = "Automatische private Vorhersage, Fehlwarnungen sind möglich. Bitte a
 RADAR_AUSFALL_SEK = 2 * 3600
 VORWARNUNG_PAUSE_SEK = 3 * 3600  # dieselbe amtliche Warnung nur einmal, auch wenn der DWD sie zwischendurch erneuert
 
-def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, radar_ok=True, vorwarnung="", kommt=(), sturm_info=""):
+def _frisch(ende, stunden=2):
+    """Schlussmeldung höchstens zwei Stunden nach dem Ende, danach interessiert sie niemanden mehr."""
+    try: return time.time() - datetime.fromisoformat(ende["zeit"]).timestamp() < stunden * 3600
+    except (KeyError, ValueError): return False
+
+def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, radar_ok=True, vorwarnung="", kommt=(), sturm_info="", flut_info="", zug_ende=None):
     """daten_ok=False (Wetterdienste ausgefallen/Ersatzbetrieb): ein laufender Alarm wird NICHT entwarnt (v2.9.7)."""
     # v2.9.1: Testmodus hat einen eigenen Alarm-Zustand -> nach dem Test keine Entwarnung an die Gruppe
     st_f = "/config/.storage/unwetter_ki_alarm" + ("_test" if cfg.get("_testmodus") else "") + ".json"
@@ -314,6 +319,7 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, rad
             if pfx == "ki": rueckmeldung.merke_alarm(ts_tag, typ, r3h, boeen)
             # v3.0.0: Nur die erste Telegram-Nachricht hat einen Ton, und der Weckruf kommt ganz zuletzt: jede spätere Nachricht mit Ton bricht ihn am iPhone ab
             if ok is False: pass  # Telegram gestört: den Weckruf nicht aufhalten, die Hinweise kommen beim Nachholen
+            elif typ == "FLUT" and flut_info: sende_telegram(cfg, "⚠️   <b>STARKREGEN KOMMT:</b> Gräben, Einläufe und Keller jetzt prüfen!", leise=True)
             elif typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!", leise=True)
             elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!", leise=True)
             elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR ({sturm_info or f'Böen {boeen} km/h'}):</b> Lose Gegenstände, Tore & Dachfenster sichern!", leise=True)
@@ -335,11 +341,21 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, rad
         _atomic_json_write(st_f, st)  # erst nach 3 ruhigen Läufen entwarnen, sonst Alarm/Entwarnung im Wechsel
     elif st.get("active"):
         for k in ("ruhig_seit", "ohne_daten", "offen", "radar_weg"): st.pop(k, None)
-        rest = f" Es gilt aber weiter eine Vorwarnung: {begr}" if ampel == "ORANGE" and kommt else ""
+        if (zug_ende or {}).get("id") and zug_ende["id"] != st.get("zug_id") and _frisch(zug_ende):
+            rest, st["zug_id"] = f" {zug_ende['text'].replace('Die Vorwarnung ist aufgehoben.', '').strip()}", zug_ende["id"]
+        else: rest = ""
+        rest += f" Es gilt aber weiter eine Vorwarnung: {begr}" if ampel == "ORANGE" and kommt else ""
         sende_telegram(cfg, f"✅ <b>ENTWARNUNG:</b> Akute Unwettergefahr ist vorüber.{rest}")
         sende_weckruf(cfg, "✅ Entwarnung", f"Akute Unwettergefahr ist vorüber.{rest}", leise=True)
         st.update({"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""})
         _atomic_json_write(st_f, st)
+    # Michael 22.12.: nach einer Vorwarnung sagen, wie es ausging (vorbeigezogen, gestreift, durchgezogen). Leise, einmal, nie während eines Alarms
+    if (zug_ende or {}).get("id") and not st.get("active") and typ != "TEST" and zug_ende["id"] != st.get("zug_id") and _frisch(zug_ende):
+        angekuendigt = "REGENZELLE" in (st.get("kommt") or {})
+        if not angekuendigt or sende_telegram(cfg, f"🟢 <b>REGENZELLE VORBEI ({cfg.get(CONF_ORT, 'Sünzhausen')})</b>\n{zug_ende['text']}", leise=True) is not False:
+            st["zug_id"] = zug_ende["id"]
+            (st.get("kommt") or {}).pop("REGENZELLE", None)  # die nächste Zelle darf wieder angekündigt werden
+            _atomic_json_write(st_f, st)
 
 def update_meldungen(ampel, titel, begr, werte, sturmwarnung=False):
     mf = "/config/.storage/unwetter_ki_meldungen.json"

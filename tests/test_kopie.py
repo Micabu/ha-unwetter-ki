@@ -101,6 +101,15 @@ class TestKopie(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-1500:])
         self.assertIn("Straßenstationen: 1 Messzeiten", r.stdout); self.assertRegex(r.stdout, "ROT Kopie .*: bestätigt")
 
+    def test_ergebnis_und_zugbahn(self):
+        r = self.start(); self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+        e = json.load(open(f"{ORT}/daten/ergebnis.json", encoding="utf-8"))
+        self.assertEqual((e["ampel"], e["zugbahn"]["stufe"], e["zugbahn"]["wirkt"]), ("ROT", "UNBEKANNT", True)); self.assertFalse(os.path.exists(f"{ORT}/daten/ergebnis.json.tmp"))
+        vorher = {**summe(STORE), **summe(LERN)}
+        r = self.start("--zugbahn"); self.assertEqual(r.returncode, 0, r.stderr[-1500:]); self.assertIn("Zugbahn UNBEKANNT", r.stdout)
+        self.assertEqual({**summe(STORE), **summe(LERN)}, vorher); self.assertFalse(os.path.exists(f"{ORT}/protokoll/zugbahn.csv"))
+        self.assertIn("Zugbahn: noch keine Werte", self.start("--stand").stdout)
+
     def test_probe_aendert_vergleich_nicht(self):
         soll = {"normal": "Ersatz 0", "open-meteo": "Ersatz 9", "heimatpunkt": "Punkte 8", "alles": "KEINE WETTERDATEN"}
         for art, text in soll.items():

@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.event import async_track_time_interval, async_track_time_change
 from .const import DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM, CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN
-from . import anmeldung, ki_modell, waechter, sparten, strasse, helpers
+from . import anmeldung, ki_modell, waechter, sparten, strasse, helpers, zugbahn
 from .database import log_live_observation
 from .helpers import daten_pfad, migriere_daten, sende_telegram, github_upload, alarm_manager, update_meldungen, get_tg_invite, _atomic_json_write, poll_telegram_feedback, lern_archiv_fortschreiben, test_cfg
 
@@ -33,6 +33,10 @@ def _boden_pct(sm):
 def _boden_m3(pct):
     return BODEN_TROCKEN_M3 + float(pct) / 100 * (BODEN_NASS_M3 - BODEN_TROCKEN_M3)
 
+def _takt(st, settings):
+    """Minuten bis zum nächsten Lauf: 5, solange eine starke Regenzelle unterwegs ist (Michael 22.12.), sonst 10."""
+    return 5 if settings.get("zugbahn_alarm", False) and (st.get("zugbahn") or {}).get("stufe") in ("ORANGE", "ROT") else 10
+
 def _wind_dir(deg):
     dirs = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
     return dirs[int((deg + 11.25) / 22.5) % 16]
@@ -54,7 +58,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.async_add_executor_job(migriere_daten)
     async def async_update_data():
         try:
-            return await hass.async_add_executor_job(_berechne_ki_daten, entry.data, settings)
+            st = await hass.async_add_executor_job(_berechne_ki_daten, entry.data, settings)
+            coordinator.update_interval = timedelta(minutes=_takt(st, settings))
+            return st
         except Exception as err:
             _LOGGER.error("Unwetter-KI Fehler: %s", err)
             raise UpdateFailed(f"Fehler: {err}") from err
@@ -752,6 +758,10 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     except Exception as err:  # eine reine Zusatzquelle darf den Lauf und damit den Alarm nie aufhalten
         _LOGGER.error("Straßenwetter: %s", err)
         strassen = strasse.bewerte([], 0.0, 0.0, 0.0)
+    # Zugbahn: Zieht eine Regenzelle auf das Dorf zu? Gerechnet und archiviert wird immer, die Ampel ändert sie nur mit "zugbahn_alarm"
+    zug = zugbahn.lauf(lat, lon, hoechstalter_s=240)
+    zug_wirkt = bool(settings.get("zugbahn_alarm", False))
+    zug_rot, zug_orange = zug_wirkt and zug["stufe"] == "ROT", zug_wirkt and zug["stufe"] == "ORANGE"
     # v2.9.1 (Testplan T14): künstliche Lage nur im Testmodus; Archive/Lernen bekommen sie nicht
     testmodus = bool(settings.get("testmodus", False))
     test_lage = settings.get("test_lage", "Keine") if testmodus else "Keine"
@@ -792,7 +802,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     # Michael 31.12.: Amtliche Warnung, die später ROT auslöst, zuerst als ORANGE mit einer leisen Nachricht ankündigen
     dwd_kommt = [(g, x) for x in dwd if x["spaeter"] and not x["vorab"] for g, an in (("FLUT", extrem_boden and regen_warnung(x)), ("HAGEL", any(w in _wt(x) for w in ("HAGEL", "SCHWERES GEWITTER"))),
                  ("STURM", any(w in _wt(x) for w in STURM_ROT)), ("GLATTEIS", any(w in _wt(x) for w in ("GLATTEIS", "EISREGEN")))) if an]
-    gefahren_orange = list(dict.fromkeys(g for g, _ in dwd_kommt))
+    gefahren_orange = list(dict.fromkeys([g for g, _ in dwd_kommt] + (["REGENZELLE"] if zug_orange else [])))
     # v3.0.1 (Michael 01.01.2027): ROT 3 h vor dem Sturm nannte nur die noch schwachen Böen der nächsten Stunden als Vorhersage.
     # Jetzt: alle Sturmwarnungen mit Stärke und Beginn, dazu die eigene Vorhersage für genau diesen Zeitraum
     sturm_warn = sorted((x for x in dwd if not x["vorab"] and any(w in _wt(x) for w in STURM_ROT)), key=lambda x: x.get("von_iso") or "")
@@ -811,12 +821,12 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     sturm_alarm = rot_boeen >= settings["sturm_alarm"] or dwd_sturm
     hagel_alarm = (max_cape >= 1500 and (rot_r3h >= 3.0 or rot_1h >= 2.0)) or dwd_hagel
     # v2.9.5 (O4): alle akuten Gefahren für den passenden Handlungssatz auf der Webseite (alarm_typ nennt nur die wichtigste)
-    gefahren_rot = [g for g, an in (("FLUT", hang_flut), ("HAGEL", hagel_alarm), ("STURM", sturm_alarm)) if an]
-    alarm_typ = "FLUT" if hang_flut else ("HAGEL" if hagel_alarm else ("STURM" if sturm_alarm else "ALLGEMEIN"))
+    gefahren_rot = [g for g, an in (("FLUT", hang_flut or zug_rot), ("HAGEL", hagel_alarm), ("STURM", sturm_alarm)) if an]
+    alarm_typ = "FLUT" if hang_flut or zug_rot else ("HAGEL" if hagel_alarm else ("STURM" if sturm_alarm else "ALLGEMEIN"))
     nahe_grenze = (max_1h >= eff_1h * 0.8) or (max_r3h >= eff_3h * 0.8) or (max_saett >= settings["boden_schwelle"] - 5) or (max_boeen >= settings["sturm_alarm"] * 0.85)
     front_zieht_auf = (front_6h >= 6.0) or (west_r >= 8.0 and west_r > suenz_r + 2.5)
     ki_voralarm = nahe_grenze and front_zieht_auf
-    rot = hang_flut or sturm_alarm or hagel_alarm or (rot_risiko >= 80 and (rot_r3h >= 8.0 or rot_1h >= 5.0))
+    rot = hang_flut or zug_rot or sturm_alarm or hagel_alarm or (rot_risiko >= 80 and (rot_r3h >= 8.0 or rot_1h >= 5.0))
     fern_alarm = not rot and ((max_1h >= eff_1h) or (max_r3h >= eff_3h) or (max_boeen >= settings["sturm_alarm"]) or (max_cape >= 1500 and (max_r3h >= 3.0 or max_1h >= 2.0)))
     gelb_gruende = [g for g, an in (("Unwetter im Umkreis", fern_alarm), ("Regen 3h", max_r3h >= settings["regen_hinweis"]), ("Regen 1h", max_1h >= 12.0), ("Dauerregen", dauer_gelb),
                                     ("Böen", max_boeen >= settings["sturm_hinweis"]), ("KI-Voralarm", ki_voralarm), ("KI-Risiko", max_risiko >= 70), ("DWD-Warnung", len(dwd) > 0), ("Radar-Vorschau", nc_gelb)) if an]
@@ -829,6 +839,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     elif hang_flut and frost_boden: begr = f"Sturzflut-Alarm: Gefrorener Boden ({t_akt}°C) leitet Regen ({rot_1h}mm/h, {rot_r3h}mm/3h) direkt ins Tal!{guard_info}"
     elif hang_flut and dauer_rot and rot_1h < eff_1h and rot_r3h < eff_3h: begr = f"Dauerregen-Flutalarm: {max_r24}mm in 24h auf gesättigten Boden ({max_saett}%) – Gräben, Bäche und Keller beobachten!"
     elif hang_flut: begr = f"Hangabfluss- & Flutalarm: {'Gesättigter Boden' if voll else 'Boden'} ({max_saett}%) + Starkregen ({rot_1h}mm/h, {rot_r3h}mm/3h).{guard_info}"
+    elif zug_rot: begr = f"Starkregen-Alarm: {zug['text']} Eigene Rechnung und DWD-Radarvorschau sind sich einig." if zug["dwd"] else f"Starkregen-Alarm: {zug['text']}"
     elif hagel_alarm and max_cape < 1500: begr = f"DWD: {dwd_text('HAGEL', 'SCHWERES GEWITTER')}. Fahrzeuge und empfindliche Kulturen schützen."
     elif hagel_alarm: begr = f"Hagel- & Schwergewitter-Alarm: Hohe Gewitterenergie (CAPE {int(max_cape)}) im Anmarsch."
     elif sturm_alarm and rot_boeen < settings["sturm_alarm"]: begr = sturm_grund
@@ -872,11 +883,12 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         ampel, titel = "ROT", "AKUTE UNWETTERGEFAHR"
         gl_grund = f"Glatteis-Alarm: Akute Glatteis-/Eisregengefahr bei {t_akt}°C und Niederschlag ({rot_r3h}mm/3h)!" if glatt_eigen=="ROT" else f"DWD: {dwd_text('GLATTEIS', 'EISREGEN')}. Straßen und Wege können spiegelglatt sein."
         begr = f"{begr} {gl_grund}" if rot else gl_grund
-    elif (dwd_kommt or wb_l[1]=="ORANGE" or hitze=="ORANGE") and ampel in ("GRUEN", "GELB"):
+    elif (dwd_kommt or zug_orange or wb_l[1]=="ORANGE" or hitze=="ORANGE") and ampel in ("GRUEN", "GELB"):
         ampel, titel = "ORANGE", "VORWARNUNG"
         teile = ([f"Waldbrandgefahr {wb_l[0]} ({trock_d} Tage trocken, Boden {max_saett}%)"] if wb_l[1]=="ORANGE" else []) + ([f"Hitze {t_akt}°C"] if hitze=="ORANGE" else [])
         amtlich = " und ".join(dict.fromkeys(f"{x['headline']} (ab {x['ab']})" for _, x in dwd_kommt))
         vorw = (f"Vorwarnung: {amtlich}. Noch kein Alarm, ROT kommt frühestens {DWD_VORLAUF_H} Stunden vor Beginn." if amtlich else "") + (" " if amtlich and teile else "") + ("Vorwarnung: " + " und ".join(teile) + ". Kein Unwetteralarm." if teile else "")
+        if zug_orange: vorw = f"Vorwarnung: {zug['text']} Noch kein Alarm." + (f" {vorw}" if vorw else "")
         begr = vorw if "Alles im grünen Bereich" in begr or (amtlich and begr.startswith("Amtliche DWD-Warnung aktiv")) else f"{vorw} {begr}"
     gelb_gruende += [g for g, an in (("Glätte", glatt=="GELB"), ("Waldbrand", wb_l[1]=="GELB"), ("Hitze", hitze=="GELB"), ("Spätfrost", frost_sp in ("GELB", "ROT"))) if an]
     if ampel=="GRUEN" and gelb_gruende:
@@ -897,10 +909,10 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     # v2.9.2 (Testplan M2): ohne einen einzigen Wetterpunkt ist das System blind -> keine erfundene Begründung
     # (vorher z. B. "Glättegefahr bei 0 °C" aus Vorbelegungen), sondern klare Meldung; GELB als Vorsicht, nie GRÜN
     if not orte_erg and ampel != "ROT":
-        ampel, titel = "ORANGE" if dwd_kommt else "GELB", "KEINE WETTERDATEN"
+        ampel, titel = "ORANGE" if dwd_kommt or zug_orange else "GELB", "KEINE WETTERDATEN"
         begr = ("Keine Wetterdaten: Die Wetterdienste sind gerade nicht erreichbar, die Lage kann nicht bewertet werden. "
                 + ("Radar meldet bis " + str(round(max(radar_mm.values()), 1)) + " mm/h. " if radar_mm and max(radar_mm.values()) > 0 else "")
-                + "Bitte amtliche Warnungen (DWD WarnWetter, NINA) beachten." + (f" {vorw}" if dwd_kommt else ""))
+                + "Bitte amtliche Warnungen (DWD WarnWetter, NINA) beachten." + (f" {vorw}" if dwd_kommt or zug_orange else ""))
     # Meldungsarchiv nur EINMAL pro Lauf mit dem endgültigen Ergebnis füllen (vorher GRÜN+GELB im Wechsel)
     analog = waechter.aehnliche_lagen(heim_feat, _lade_json(daten_pfad("gelernte_ereignisse.json"), [])) if heim_feat else {"anteil_pct": None, "text": "Keine Merkmale"}
     hochgestuft = False
@@ -975,7 +987,7 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         try:
             funde = waechter.pruefe_entscheidung(ampel, orte_erg, radar_mm, nc60, (mess_boeen, mess_regen), max_cape, dwd, settings, sp_korr.get("boeen_faktor", 1.0),
                                                  extrem_boden and auto_ki, glatt_eigen, gelb_gruende + (["Ähnliche Lagen"] if hochgestuft else []), waechter.letzte_ampeln(),
-                                                 dwd_grund=sturm_grund if dwd_sturm and alarm_typ == "STURM" else "")
+                                                 dwd_grund=sturm_grund if dwd_sturm and alarm_typ == "STURM" else "", zug_grund=zug["text"] if zug_rot else "")
         except Exception as err:
             _LOGGER.error("Selbstkontrolle: %s", err)
             funde = [{"check": "Selbstkontrolle", "stufe": "GELB", "text": "Die Entscheidung konnte nicht nachgeprüft werden"}]
@@ -1007,10 +1019,10 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
         "spitzenwerte_trichter": {"regen_3h_mm": max_r3h, "regen_24h_mm": max_r24, "regen_dauer_std": max_dauer, "bodensaettigung_prozent": max_saett, "max_boeen_kmh": round(max_boeen, 1)},
         "trichter_vergleich": orte_erg, "dwd_warnungen_freising": dwd, "selbstkontrolle": funde, "meldungen": meldungen, "tg_invite": get_tg_invite(cfg_entry), "anmeldung": {"bot": anmeldung.bot_name(cfg_entry) if anmeldung.ist_offen() else ""},
         "live": {"rain": l_rain, "temp": l_temp, "pressure": l_press, "wind": l_wind, "gusts": l_gusts, "press_drop": round(press_drop, 1)},
-        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "3.0.1", "testmodus": testmodus,
+        "station": station, "plausi": plausi, "besucher": _get_besucher(), "koordinaten": {n: list(ll) for n, ll in punkte.items()}, "version": "3.1.0", "testmodus": testmodus,
         "radar_punkte_mm_h": radar_mm, "station_status": {"radar": radar_ok, "weihstephan": bool(station.get("temp") is not None), "quelle_live": "Open-Meteo (Modell, aktuelle Stunde)", "models": "ok" in modell_status.values(), "sektoren": list(orte_erg.keys())},
         "test_hinweis": test_hinweis, "pegel_region": pegel_region, "nachbar_warnungen": nachbar_warnungen, "lern_log": lern_log, "ki_justage": ki_justage, "lern_archiv": lern_archiv,
-        "radar_vorschau": radar_vorschau, "strassen": strassen,
+        "radar_vorschau": radar_vorschau, "strassen": strassen, "zugbahn": {**zug, "wirkt": zug_wirkt},
         # v2.9.0: was die KI in den einzelnen Sparten gelernt hat (Webseite/Lern-Archiv)
         "sparten_lernen": {"text": sp_lern.get("text"), "stand": sp_lern.get("stand"), "korrektur": sp_korr, "waldbrand_dwd": wb_dwd,
                            "waldbrand_ausgleich": (sp_lern.get("waldbrand") or {}).get("ausgleich", 0), "pegel": sp_lern.get("pegel") or {},
@@ -1040,7 +1052,8 @@ def _berechne_ki_daten(cfg_entry, settings_ref):
     except Exception as err:
         _LOGGER.error("Sparten-Archiv: %s", err)
     alarm_manager(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, alarm_typ, begr, status["modell_check"], rot_r3h, rot_boeen, daten_ok=daten_ok, radar_ok=radar_ok, vorwarnung=dwd_vorwarnung, kommt=gefahren_orange,
-                  sturm_info=sturm_kurz if dwd_sturm and rot_boeen < settings["sturm_alarm"] else "")
+                  sturm_info=sturm_kurz if dwd_sturm and rot_boeen < settings["sturm_alarm"] else "",
+                  flut_info=zug["text"] if zug_rot and not hang_flut else "", zug_ende=zug.get("beendet") if zug_wirkt else None)
     helpers.melde_selbstkontrolle(test_cfg(cfg_entry) if testmodus else cfg_entry, ampel, funde)  # nach dem Alarm, sonst stört die Nachricht den Weckton
     try: helpers.pruefe_webseite(cfg_entry, upload)
     except Exception as err: _LOGGER.error("Webseiten-Prüfung: %s", err)

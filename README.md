@@ -1,10 +1,16 @@
-# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v3.0.1)
+# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v3.1.0)
 
 Ein lokales Frühwarnsystem für **Sturzflut und Hangabfluss, Dauerregen, Sturm, Hagel und Glatteis**. Die Integration läuft auf einem Raspberry Pi 5 mit Home Assistant OS, wertet alle 10 Minuten Wettermodelle, Radar, Messwerte und amtliche Warnungen aus und setzt daraus eine Ampel. Bei Rot alarmiert sie per Telegram und auf Wunsch so laut, dass auch ein stummes Handy klingelt.
 
 Entstanden ist sie für Sünzhausen bei Freising, die Webseite dazu: [suenzhausen-wetter](https://github.com/Micabu/suenzhausen-wetter).
 
 > Privates Projekt ohne Gewähr. Fehlalarme und verpasste Warnungen sind möglich. Es ersetzt keine amtlichen Warnungen (DWD WarnWetter, NINA, Hochwassernachrichtendienst Bayern). Bei Gefahr: 112.
+
+## Neu in v3.1.0 (im Test)
+
+- **Zugbahn aus dem Radar:** Der Wächter verfolgt starke Regenzellen alle 5 Minuten und rechnet aus, ob und wann sie das Dorf treffen. ROT nur, wenn eigene Rechnung und DWD-Vorschau sich einig sind und mindestens 10 mm in der nächsten Stunde zu erwarten sind.
+- Zieht eine angekündigte Zelle vorbei, kommt eine leise Nachricht, wie es ausging.
+- Im laufenden Betrieb rechnet die Zugbahn vorerst nur mit. Auf die Ampel wirkt sie erst mit der Einstellung `zugbahn_alarm`.
 
 ## Neu in v3.0.1
 - **Echter Grund im Alarm:** Sturmwarnungen nennen Beginn, amtliche Windstärke und die eigene Vorhersage für diese Zeit statt der Böen der nächsten 3 Stunden.
