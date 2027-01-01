@@ -1,0 +1,11 @@
+{
+  "kis": [
+    {
+      "name": "Google Gemini",
+      "adresse": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "modell": "gemini-3.8-flash",
+      "ersatzmodell": "gemini-3.5-flash-lite",
+      "schluessel": "HIER_EINTRAGEN"
+    }
+  ]
+}

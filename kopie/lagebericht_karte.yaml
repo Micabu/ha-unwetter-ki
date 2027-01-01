@@ -1,0 +1,24 @@
+type: markdown
+title: KI-Lagebericht (Test)
+content: |
+  {% set s = 'sensor.ki_lagebericht' %}{% set liste = state_attr(s, 'berichte') or [] %}
+  {% if not liste %}Noch kein Bericht.{% else %}
+  **Stand:** {{ state_attr(s, 'stand') }}{% if state_attr(s, 'zustand') != 'ok' %} · ⚠️ {{ state_attr(s, 'zustand') }}{% endif %}
+
+  {% for b in liste %}
+  **{{ b.ki }}:** {% if b.fehler %}nicht erreichbar{% else %}Stufe **{{ b.stufe }}**
+
+  {{ b.lage }}
+
+  **Warum:** {{ b.grund }}
+  {% if b.unsicher %}
+  **Unsicher:** {{ b.unsicher }}
+  {% endif %}{% if not b.zahlen_ok %}
+  ⚠️ Zahlen ohne Beleg: {{ b.falsche_zahlen | join(', ') }}
+  {% endif %}{% endif %}
+
+  {% endfor %}
+  Zum Vergleich: Test-Wächter **{{ state_attr(s, 'stufe_test') }}**, echter Wächter **{{ state_attr(s, 'stufe_original') }}**
+
+  *Nur ein Test. Es gilt der echte Wächter.*
+  {% endif %}

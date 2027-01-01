@@ -1,0 +1,23 @@
+# Sprach-KI im Test-Wächter: Lagebericht nur zum Lesen in Home Assistant, ohne Nachricht und ohne Einfluss auf Ampel oder Alarm.
+# Beenden: diese Datei löschen und Home Assistant neu starten.
+shell_command:
+  waechter_lagebericht: "setsid python3 -B /config/waechter_kopie/lagebericht.py > /config/waechter_kopie/letzter_lagebericht.txt 2>&1 &"
+command_line:
+  - sensor:
+      name: KI-Lagebericht
+      unique_id: waechter_ki_lagebericht
+      icon: mdi:robot-outline
+      command: "cat /config/waechter_kopie/lagebericht.json 2>/dev/null || echo '{}'"
+      value_template: "{{ value_json.stufe_ki | default('noch kein Bericht') }}"
+      json_attributes: [zustand, stand, stufe_test, stufe_original, berichte]
+      scan_interval: 300
+automation:
+  - id: waechter_lagebericht
+    alias: Sprach-KI Lagebericht testen
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/20"
+    actions:
+      - delay: "00:09:00"
+      - action: shell_command.waechter_lagebericht
