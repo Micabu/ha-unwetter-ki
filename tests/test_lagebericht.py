@@ -1,6 +1,6 @@
 """Sprach-KI im Test-Wächter: Prüfung der Antworten, Häufigkeit und Verhalten bei Ausfällen. Ohne Netz."""
 import json, os, shutil, sys, tempfile, types, unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "kopie"))
@@ -48,8 +48,17 @@ class TestLagebericht(unittest.TestCase):
 
     def test_leere_daten_und_zugbahn(self):
         self.assertIn("- keine", L.angaben({}, JETZT))
-        f = L.angaben({**ST, "zugbahn": {"stufe": "ROT", "ankunft_min": 20, "zellen": [1]}}, JETZT)
-        self.assertIn("ankunft min: 20", f); self.assertNotIn("ROT", f)
+        utc = lambda minuten: (JETZT - timedelta(minutes=minuten)).astimezone(timezone.utc).isoformat()
+        bahn = {"stufe": "ROT", "text": "ROT: Zelle trifft", "stand": utc(6), "eigen": {"abstand_km": 18, "naechster_km": 2.5, "ankunft_min": 30, "mm_h": 40,
+                "summe_mm": 22, "richtung": "Nordosten", "tempo_kmh": 35}, "dwd": {"naechster_km": None, "ankunft_min": None}, "beendet": {"zeit": utc(20), "art": "vorbei", "stufe": "ROT"}}
+        f = L.angaben({**ST, "zugbahn": bahn}, JETZT)
+        self.assertIn("bis auf 2,5 km gegen 18:25 Uhr", f); self.assertIn("ist vorbeigezogen (gemeldet 17:41 Uhr)", f)
+        self.assertIn("jetzt 18 km im Nordosten von Sünzhausen", f)
+        self.assertNotIn("ROT", f); self.assertNotIn("Vorausberechnung", f)
+        self.assertNotIn("frühere", L.angaben({**ST, "zugbahn": {**bahn, "beendet": {"zeit": utc(90), "art": "vorbei"}}}, JETZT))
+        self.assertIn("Keine starke Regenzelle", L.angaben({**ST, "zugbahn": {"stufe": "KEINE", "stand": utc(6), "eigen": {}, "dwd": {}, "beendet": {}}}, JETZT))
+        for alt in ({**bahn, "stand": utc(45)}, {"stufe": "UNBEKANNT"}):
+            self.assertIn("Zugbahn unbekannt", L.angaben({**ST, "zugbahn": alt}, JETZT))
 
     def test_erfundene_zahlen(self):
         f = L.angaben(ST, JETZT)

@@ -8,7 +8,7 @@
 Liest nur das Ergebnis des Test-Wächters (daten/ergebnis.json), schreibt nur in den eigenen Ordner und verschickt keine Nachrichten.
 Ampel, Alarm, Webseite und Gruppe kennen dieses Programm nicht. Zugang zur Sprach-KI: ki_zugang.json."""
 import csv, json, os, re, sys, time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 ERGEBNIS, ZUGANG = os.path.join(ORDNER, "daten", "ergebnis.json"), os.path.join(ORDNER, "ki_zugang.json")
@@ -76,6 +76,40 @@ def beginn(ab, jetzt):
     return f"gilt noch nicht, beginnt {ab} (" + ("in den nächsten 3 Stunden)" if t - jetzt <= timedelta(hours=3) else "erst in mehr als 3 Stunden)")
 
 
+def ortszeit(text):
+    """ISO-Zeit (UTC) des Radarbilds als Ortszeit ohne Zeitzone."""
+    try:
+        t = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone().replace(tzinfo=None)
+
+
+def zugbahn(b, jetzt):
+    """Zugbahn in Worten, ohne deren Stufe. ankunft_min zählt ab dem Radarbild, deshalb als Uhrzeit."""
+    if not isinstance(b, dict) or not b:
+        return []
+    bild = ortszeit(b.get("stand"))
+    if b.get("stufe") == "UNBEKANNT" or not bild or jetzt - bild > timedelta(minutes=30):
+        return ["Radar fehlt oder ist veraltet, Zugbahn unbekannt"]
+    an = lambda d: f"gegen {bild + timedelta(minutes=d['ankunft_min']):%H:%M} Uhr" if d.get("ankunft_min") is not None else "Zeitpunkt unbekannt"
+    z, e, d = [f"Radarbild von {bild:%H:%M} Uhr"], b.get("eigen") or {}, b.get("dwd") or {}
+    if e:
+        z.append(f"Nächste Regenzelle: jetzt {zahl(e.get('abstand_km'), 'km')} im {e.get('richtung') or 'Umkreis'} von Sünzhausen, Tempo {zahl(e.get('tempo_kmh'), 'km/h')}, "
+                 f"kommt Sünzhausen am nächsten bis auf {zahl(e.get('naechster_km'), 'km')} {an(e)}, Stärke {zahl(e.get('mm_h'), 'mm/h')}, erwarteter Regen {zahl(e.get('summe_mm'), 'mm')}")
+    else:
+        z.append("Keine starke Regenzelle auf dem Weg nach Sünzhausen")
+    if d.get("naechster_km") is not None:
+        z.append(f"Vorausberechnung des DWD: Zelle bis auf {zahl(d['naechster_km'], 'km')} {an(d)}, erwarteter Regen {zahl(d.get('summe_mm'), 'mm')}")
+    ende = b.get("beendet") or {}
+    wann = ortszeit(ende.get("zeit"))
+    if wann and timedelta(0) <= jetzt - wann <= timedelta(hours=1):
+        art = {"getroffen": "hat das Dorf getroffen", "gestreift": "hat das Dorf gestreift", "vorbei": "ist vorbeigezogen", "aufgeloest": "hat sich aufgelöst"}.get(ende.get("art"))
+        if art:
+            z.append(f"Eine frühere Zelle {art} (gemeldet {wann:%H:%M} Uhr)")
+    return z
+
+
 def angaben(st, jetzt):
     """Nur Messwerte, Vorhersagen und amtliche Warnungen. Die Ampel des Wächters fehlt absichtlich, sonst schreibt die KI sie ab."""
     sp, heim = st.get("spitzenwerte_trichter", {}), next(iter(st.get("trichter_vergleich", {}).values()), {})
@@ -110,18 +144,16 @@ def angaben(st, jetzt):
         b, r = max(std, key=lambda h: h.get("gusts") or 0), max(std, key=lambda h: h.get("precip") or 0)
         z.append(f"- Stärkste Böen in diesem Zeitraum: {zahl(b.get('gusts'), 'km/h')} um {b['time']} Uhr"
                  + (f"; stärkster Regen: {zahl(r.get('precip'), 'mm')} um {r['time']} Uhr" if r.get("precip") else "; kein Regen"))
-    bahn = st.get("zugbahn")
-    if isinstance(bahn, dict) and bahn:
-        z += ["", "ZUGBAHN DER REGENZELLEN (aus dem Radar berechnet):"]
-        z += [f"- {k.replace('_', ' ')}: {zahl(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v}"
-              for k, v in bahn.items() if v not in (None, "", []) and not isinstance(v, (dict, list)) and "ampel" not in k and k != "stufe"]
+    bahn = zugbahn(st.get("zugbahn"), jetzt)
+    if bahn:
+        z += ["", "ZUGBAHN DER REGENZELLEN (aus dem Radar berechnet):"] + [f"- {x}" for x in bahn]
     return "\n".join(z)
 
 
 # ---------- Antwort prüfen ----------
 def zahlen(text):
     """(Wert, Nachkommastellen, Einheit) je Zahl; mm und mm/h gelten als gleich."""
-    funde = re.findall(r"(\d+)(?:[,.](\d+))?(?:\s*(km/h|mm|cm|°C|%))?", text)
+    funde = re.findall(r"(\d+)(?:[,.](\d+))?(?:\s*(km/h|km|mm|cm|°C|%))?", text)
     return [(float(f"{g}.{n or 0}"), len(n), e) for g, n, e in funde]
 
 
