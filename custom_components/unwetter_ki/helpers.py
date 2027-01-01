@@ -260,7 +260,7 @@ HINWEIS = "Automatische private Vorhersage, Fehlwarnungen sind möglich. Bitte a
 RADAR_AUSFALL_SEK = 2 * 3600
 VORWARNUNG_PAUSE_SEK = 3 * 3600  # dieselbe amtliche Warnung nur einmal, auch wenn der DWD sie zwischendurch erneuert
 
-def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, radar_ok=True, vorwarnung="", kommt=()):
+def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, radar_ok=True, vorwarnung="", kommt=(), sturm_info=""):
     """daten_ok=False (Wetterdienste ausgefallen/Ersatzbetrieb): ein laufender Alarm wird NICHT entwarnt (v2.9.7)."""
     # v2.9.1: Testmodus hat einen eigenen Alarm-Zustand -> nach dem Test keine Entwarnung an die Gruppe
     st_f = "/config/.storage/unwetter_ki_alarm" + ("_test" if cfg.get("_testmodus") else "") + ".json"
@@ -316,7 +316,7 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, rad
             if ok is False: pass  # Telegram gestört: den Weckruf nicht aufhalten, die Hinweise kommen beim Nachholen
             elif typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!", leise=True)
             elif typ == "HAGEL": sende_telegram(cfg, "⚠️   <b>HAGELGEFAHR:</b> Fahrzeuge, Maschinen & empfindliche Kulturen sofort schützen!", leise=True)
-            elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR (Böen {boeen} km/h):</b> Lose Gegenstände, Tore & Dachfenster sichern!", leise=True)
+            elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR ({sturm_info or f'Böen {boeen} km/h'}):</b> Lose Gegenstände, Tore & Dachfenster sichern!", leise=True)
             if not st.get("offen") or seit > 3600:
                 for sende in (sende_ha_wecker, sende_weckruf):
                     sende(cfg, f"🚨 {'TEST-ALARM' if typ == 'TEST' else 'UNWETTER-ALARM'} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – dauert an' if leise else ''}", f"{begr}\n{HINWEIS}", leise=leise)
@@ -341,7 +341,7 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, rad
         st.update({"last_ts": 0, "last_ping_ts": 0, "active": False, "r3h": 0, "typ": ""})
         _atomic_json_write(st_f, st)
 
-def update_meldungen(ampel, titel, begr, werte):
+def update_meldungen(ampel, titel, begr, werte, sturmwarnung=False):
     mf = "/config/.storage/unwetter_ki_meldungen.json"
     try: liste = json.load(open(mf))
     except Exception: liste = []
@@ -349,6 +349,8 @@ def update_meldungen(ampel, titel, begr, werte):
     b_txt = f"Der Boden ist zu {b}% gesättigt – er ist randvoll und nimmt kaum noch Wasser auf." if b>=80 else (f"Der Boden ist zu {b}% gesättigt und nimmt Regen noch gut auf." if b>22 else f"Der Boden ist stark ausgetrocknet ({b}%) und verkrustet – Starkregen läuft oberflächlich ab.")
     r_txt = f"Es fallen {r1} mm/h ({r3} mm in 3h) mit Nachschub von {f6} mm/6h – Gefahr von Hangabfluss und vollen Gräben." if (r1>=10 or r3>=15 or f6>=10) else f"Niederschlag liegt aktuell bei {r1} mm/h (3h-Prognose: {r3} mm, Front 6h: {f6} mm) und bleibt unkritisch."
     w_txt = f"Starke Böen bis {bo} km/h – lose Gegenstände sichern, keine Feldarbeit mit Spritze." if bo>=60 else (f"Spürbarer Wind ({bo} km/h) – für Gebäude harmlos, zum Spritzen auf dem Feld aber zu windig." if bo>15 else f"Ruhiger Wind ({bo} km/h) – ideale Bedingungen draußen.")
+    if sturmwarnung and bo < 60:  # v3.0.1: "für Gebäude harmlos" widersprach der amtlichen Sturmwarnung
+        w_txt = f"In den nächsten 3 Stunden Böen bis {bo} km/h. Wegen der Sturmwarnung lose Gegenstände und Tore sichern, keine Feldarbeit mit Spritze."
     klartext = f"{begr} {b_txt} {r_txt} {w_txt}"
     b_alt = (liste[0].get("werte") or {}).get("boden_pct", 0) if liste else 0
     stufe = lambda x: 2 if x >= 80 else (0 if x <= 22 else 1)
