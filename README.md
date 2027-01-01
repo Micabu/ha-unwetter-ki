@@ -1,46 +1,101 @@
-# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v2.6.0)
+# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v3.0.0)
 
-Ein lokales hydrometeorologisches Frühwarnsystem für Home Assistant (entwickelt für Raspberry Pi 5 / HA OS). Die Integration verbindet DWD-Radar, eine echte DWD-Messstation, Ensemble-Vorhersagen, regionale Pegel und drei getrennte Machine-Learning-Modelle. Daraus berechnet sie alle 10 Minuten eine Ampel für **Sturzflut/Hangabfluss**, **Dauerregen**, **Sturm** und **Hagel**.
+Ein lokales Frühwarnsystem für **Sturzflut und Hangabfluss, Dauerregen, Sturm, Hagel und Glatteis**. Die Integration läuft auf einem Raspberry Pi 5 mit Home Assistant OS, wertet alle 10 Minuten Wettermodelle, Radar, Messwerte und amtliche Warnungen aus und setzt daraus eine Ampel. Bei Rot alarmiert sie per Telegram und auf Wunsch so laut, dass auch ein stummes Handy klingelt.
 
-> Privates Projekt ohne Gewähr. Ersetzt keine amtlichen Warnungen (DWD WarnWetter, NINA, Hochwassernachrichtendienst Bayern). Bei Gefahr: 112.
+Entstanden ist sie für Sünzhausen bei Freising, die Webseite dazu: [suenzhausen-wetter](https://github.com/Micabu/suenzhausen-wetter).
 
-## 🔬 Methodik (v2.6.0)
+> Privates Projekt ohne Gewähr. Fehlalarme und verpasste Warnungen sind möglich. Es ersetzt keine amtlichen Warnungen (DWD WarnWetter, NINA, Hochwassernachrichtendienst Bayern). Bei Gefahr: 112.
 
-### 1. Daten
-- **9 Punkte in zwei Ringen:** Zentrum, Nahring ca. 5 km (N/O/S/W), Fernring ca. 15–19 km (NW/NO/SO/SW) für Zulauf-Erkennung.
-- **Wettermodelle:** Open-Meteo Best Match (stündlich, −48 h bis +7 Tage) plus **ICON-D2**, **ECMWF IFS** und **GFS**, über die Uhrzeit ausgerichtet.
-- **Ensemble:** 20 Läufe ICON-D2-EPS (Open-Meteo Ensemble-API) → Regenwahrscheinlichkeit.
-- **DWD-Radar RADOLAN-RW** an den 5 Nahpunkten (3×3-Pixel-Maximum, veraltete Bilder > 120 min gelten als Ausfall).
-- **DWD-Station Weihenstephan** (über Bright Sky): echte Messwerte für Temperatur, Taupunkt, Feuchte, Druck, Wind, Böen, Regen, Sonne, Bewölkung, Sicht.
-- **DWD-Warnungen** für Freising und 5 Nachbarkreise, **Pegel** Moosach, Glonn, Amper, Isar (HND Bayern, nur informativ).
+## Neu in v3.0.0
+- **Lauter Alarm** auch bei stummem Handy: Bark (iPhone) und ntfy (Android), mit Selbst-Anmeldung über den Telegram-Bot, Probealarm und Verwaltung im Gerät „Alarm-Teilnehmer“.
+- **Weniger unnötiges Rot:** Der 15-km-Ring ergibt höchstens Gelb. Einfache DWD-Sturmböen und Gewitter sind Gelb. Schneefall gilt nicht mehr als Glatteis.
+- **Keine falsche Entwarnung:** erst nach drei ruhigen Läufen und nur mit ausreichenden Wetterdaten. Nicht zugestellte Alarme werden nachgeholt.
+- **Selbstkontrolle:** Jede Ampel-Entscheidung wird unabhängig nachgerechnet, Auffälligkeiten gehen nur an den Betreiber.
+- **Messung zählt mit:** Böen und Stundenregen der nahen DWD-Station können selbst Gelb oder Rot auslösen.
+- **Messpunkte** werden gleichmäßig um den eingestellten Ort berechnet, Moorboden verfälscht die Bodenfeuchte nicht mehr.
+- **Straßenwetter:** DWD-Straßenstationen bis 15 km werden archiviert und in Home Assistant angezeigt (Paket `kopie/strassenwetter`), noch ohne Einfluss auf die Ampel.
+- **Webseiten-Prüfung** vom Pi aus, Rückmeldungen („Treffer“/„Fehlalarm“) zählen als Stimmen, KI-Daten werden nicht mehr gelöscht.
 
-### 2. KI-Modelle (nur numpy)
-L2-regularisierte logistische Regression mit Klassengewichten, Blockweise kreuzvalidiert:
-- **🌊 Flut (AUC 0.82):** Regen 1 h / 3 h / 24 h, Bodenfeuchte, Abflussindex.
-- **💨 Sturm (AUC 0.83):** Spitzenböen, 3-h-Druckabfall, Regen 3 h.
-- **🧊 Hagel (AUC 0.86):** konvektive Regenspitze (April–September), Druckabfall, Bodenfeuchte.
-- **Lernen:** Neutraining täglich 03:00 Uhr (Schalter „KI-Auto-Lernmodus“) und nach Telegram-Rückmeldung (`✅ Treffer` / `❌ Fehlalarm`). Schwellen werden innerhalb fester Grenzen nachjustiert und sind einzeln sperrbar.
+## Die Ampel
+| Farbe | Bedeutung | Nachricht |
+|---|---|---|
+| 🔴 **Rot** | Akute Gefahr im Ort oder bis 5 km | Alarm mit Ton, danach höchstens stündlich eine stille Erinnerung, am Ende die Entwarnung |
+| 🟠 **Orange** | Amtliche Warnung, die später ROT auslöst (mehr als 3 h vor Beginn), Waldbrandstufe 4–5 oder Hitze ab 35 °C | eine leise Nachricht, nie Wecker |
+| 🟡 **Gelb** | Hinweis, amtliche Warnung oder Unwetter im weiteren Umkreis | keine; nur bei amtlichem Regen-Unwetter eine leise Vorwarnung |
+| 🟢 **Grün** | keine Gefahr erkennbar | keine |
 
-### 3. Regeln und Ampel
-- **ROT:** Regen ≥ 20 mm/h oder ≥ 28 mm/3 h (bei vollem, gefrorenem oder verkrustetem Boden 12 / 18 mm), Dauerregen ≥ 45 mm/24 h bei vollem Boden, Böen ≥ 85 km/h, Hagel (CAPE ≥ 1.500 J/kg + Regen), Glatteis, passende DWD-Warnungen.
-- **ORANGE (Vorwarnung):** Waldbrand Stufe 4–5, Hitze ab 35 °C. Eine leise Telegram-Nachricht, nie ROT, kein Wecker.
-- **GELB:** Hinweise (z. B. Dauerregen ≥ 30 mm/24 h, Böen ≥ 60 km/h, KI-Voralarm, Glätte, Spätfrost, DWD-Warnung).
-- Bodenfeuchte-Skala 0,15–0,45 m³/m³ = 0–100 %.
+**Grenzwerte für Rot** (Grundeinstellung; in Home Assistant einstellbar, die KI verschiebt sie nur in engen Grenzen):
+- Regen ab 20 mm/h oder 28 mm in 3 h; bei vollem, gefrorenem oder verkrustetem Boden ab 12 bzw. 18 mm
+- Dauerregen ab 45 mm in 24 h bei vollem Boden
+- Böen ab 85 km/h
+- Hagel und schweres Gewitter: CAPE ab 1.500 J/kg mit einsetzendem Regen
+- Regen bei −1,5 bis 0,5 °C (Glatteis), sofern nicht überwiegend Schnee fällt
+- Flut-Risiko der KI ab 80 % und zugleich mindestens 8 mm in 3 h oder 5 mm/h Regen
+- DWD-Warnungen vor schweren Sturmböen, Orkan, schwerem Gewitter, Hagel, Glatteis oder Eisregen, dazu vor Stark- und Dauerregen bei vollem, gefrorenem oder verkrustetem Boden; jeweils ab 3 h vor Beginn
 
-### 4. Alarmierung und Ausfallsicherheit
-- **ROT:** Telegram-Alarmserie mit `@Benutzername`-Erwähnung, optional kritischer Push über die HA-App, automatische Entwarnung.
-- **Kontrolllicht (Plausibilitäts-Check):** prüft bei jedem Lauf Punkte, Radar, Stationsalter, Modell gegen echte Messung (Temperatur, Druck, Regen, Böen). Sensor „Plausibilitäts-Check (Kontrolllicht)“, ändert die Ampel nicht.
-- **Ausfälle:** Open-Meteo zweiter Versuch bei 503/Timeout, sonst Bright Sky; einzelne Dienste brechen den Lauf nie ab.
-- **Heartbeat:** optionaler Ping an Healthchecks.io meldet einen Ausfall von Rechner oder Internet.
-- Validierung inkl. Rückwärtstest an 6 echten Ereignissen: siehe Doku in der Web-App.
+## Datenquellen
+- **9 Punkte:** Ort, Nahring 5 km (N/O/S/W) und Fernring 15 km (NW/NO/SO/SW)
+- **Wettermodelle** über Open-Meteo: Best Match, ICON-D2, ECMWF IFS, GFS und 20 Läufe ICON-D2-EPS
+- **DWD-Radar** alle 5 Minuten mit 2 Stunden Vorschau (über Bright Sky), Ersatz: RADOLAN-RW
+- **DWD-Station Weihenstephan** und DWD-Straßenwetterstationen
+- **DWD-Warnungen** für Freising und 5 Nachbarkreise, DWD-Waldbrandindex
+- **Pegel** Moosach, Glonn, Amper, Isar (HND Bayern), nur zur Information
 
-## 🚀 Installation via HACS
-1. **HACS** → **Integrationen** → Drei Punkte oben rechts → **Benutzerdefinierte Repositories**.
-2. Repository `Micabu/ha-unwetter-ki` (Kategorie: **Integration**) hinzufügen, herunterladen und Home Assistant neu starten.
-3. Unter **Einstellungen → Geräte & Dienste → + Integration hinzufügen** nach **„Unwetter- & Flut-KI Wächter“** suchen.
-4. Optional unter **Konfigurieren**: Telegram, GitHub (für die Web-App), @Erwähnungen, HA-App-Wecker, Heartbeat-URL.
+Ohne Anpassung im Code sind Station, Nachbarkreise und Pegel fest auf den Raum Freising eingestellt.
 
-Gelernte Ereignisse und Modelle liegen in `/config/unwetter_ki_daten` und überleben Updates.
+## KI und Lernen
+Drei logistische Regressionen, nur mit numpy, blockweise kreuzvalidiert (AUC: 0,5 = Zufall, 1,0 = perfekt):
+
+| Modell | AUC (28.12.2026) | Ereignistage |
+|---|---|---|
+| 🌊 Flut | 0,76 | 12 |
+| 💨 Sturm | 0,93 | 49 |
+| 🧊 Hagel | 0,86 | 13 |
+
+Bei so wenigen Ereignissen sind diese Werte unsicher. Deshalb entscheiden feste Grenzwerte, die Modelle ergänzen sie.
+
+- **03:00 Uhr:** Alle drei Modelle lernen neu (Schalter „KI-Auto-Lernmodus“). Ein neues Modell wird nur ab AUC 0,60 und mindestens 5 Ereignistagen übernommen.
+- **06:05 Uhr:** Die Wächter-KI vergleicht die Vorhersagen mit der DWD-Station, passt die Modellgewichte an, lernt Temperatur- und Böen-Korrekturen und schreibt den Prüfbericht für den Vortag (nur an den Betreiber).
+- **Rückwärtstest** an sechs echten Ereignissen 2023/24 mit archivierten Vorhersagen, ohne Radar: 4 von 6 mit Rot erkannt, etwa 10,5 Rot-Tage pro Jahr ohne eingetragenes Ereignis.
+
+## Ausfallsicherheit
+- Fällt Open-Meteo aus, springt Bright Sky ein. Fehler einzelner Dienste brechen den Lauf nicht ab.
+- Ohne Wetterdaten zeigt die Ampel Gelb „KEINE WETTERDATEN“, ein laufender Alarm bleibt bestehen.
+- **Kontrolllicht:** prüft bei jedem Lauf Datenlage, Radar, Station und die Entscheidung selbst.
+- **Heartbeat:** Ein Ping an Healthchecks.io meldet den Ausfall von Rechner oder Internet.
+- **Testmodus:** Alarme gehen nur an den Test-Chat, künstliche Lagen (Starkregen, Sturm) zum Üben.
+
+## Installation über HACS
+1. **HACS** → drei Punkte oben rechts → **Benutzerdefinierte Repositories** → `Micabu/ha-unwetter-ki`, Kategorie **Integration**.
+2. Herunterladen und Home Assistant **komplett neu starten**.
+3. **Einstellungen → Geräte & Dienste → Integration hinzufügen** → „Unwetter- & Flut-KI Wächter“, dann Ort suchen.
+
+Alles Weitere ist freiwillig und steht unter **Konfigurieren**:
+
+| Feld | Wofür |
+|---|---|
+| Telegram Bot-Token, Chat-ID | Warnkanal |
+| Telegram Test-Chat-ID | Testmodus und Test-Knöpfe |
+| Telegram @Erwähnungen | Namen in der Alarmnachricht |
+| HA App Wecker-Dienst | kritischer Push über die Home-Assistant-App (`notify.mobile_app_…`) |
+| Bark-Schlüssel, ntfy-Kanal | lauter Alarm für fest eingetragene Handys |
+| GitHub Repo, Token | Upload der `status.json` für die Webseite |
+| Heartbeat-URL | Ausfall-Meldung über Healthchecks.io |
+
+**Lauter Alarm für mehrere Leute:** Die Anmeldeseite liegt im Repository der Webseite (`anmelden/`). Der Telegram-Bot trägt das Handy ein und schickt sofort einen Probealarm. Grenzen: 200 iPhones, 50 Android-Handys (öffentlicher ntfy-Server). Das Dashboard zur Verwaltung ist `dashboard/alarm-teilnehmer.yaml`.
+
+## Daten und Aufbau
+Gelerntes, Archiv und Anmeldungen liegen in `/config/unwetter_ki_daten` und überleben Updates. `anmeldungen.json` enthält persönliche Daten und darf nie hochgeladen werden.
+
+| Ordner | Inhalt |
+|---|---|
+| `custom_components/unwetter_ki/` | die Integration (`__init__.py` Bewertung, `helpers.py` Alarm, `waechter.py` Kontrolle, `sparten.py` Lernen, `anmeldung.py` und `teilnehmer.py` lauter Alarm, `strasse.py` Straßenwetter, `rueckmeldung.py` Stimmen) |
+| `dashboard/`, `dashboard_v3.yaml` | Dashboards |
+| `kopie/` | Parallelbetrieb zum gefahrlosen Testen neuer Versionen, Paket „Straßenwetter“ |
+| `tests/` | automatische Tests ohne Netz, laufen bei GitHub Actions |
+| `docs/HANDOVER.md` | Technik, Arbeitsregeln und Versionsgeschichte |
+
+Die ausführliche Methodik mit Literatur steht auf der Webseite unter „Über die App & KI“.
 
 ## Lizenz
 MIT-Lizenz, siehe [LICENSE](LICENSE). Der Code darf genutzt und angepasst werden, der Urheberhinweis muss erhalten bleiben. Keine Gewähr.

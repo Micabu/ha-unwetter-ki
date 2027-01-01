@@ -1,0 +1,11 @@
+{
+  "domain": "waechter_test",
+  "name": "Wächter-Test (Anmeldung und Teilnehmer)",
+  "version": "3.0.0",
+  "documentation": "https://github.com/Micabu/ha-unwetter-ki",
+  "requirements": [],
+  "codeowners": ["@Micabu"],
+  "config_flow": true,
+  "single_config_entry": true,
+  "iot_class": "cloud_polling"
+}

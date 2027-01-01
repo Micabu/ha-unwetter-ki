@@ -4,7 +4,7 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from .const import (
     DOMAIN, CONF_ORT, CONF_LAT, CONF_LON, CONF_RADIUS_KM,
-    CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, DEFAULT_RADIUS, CONF_HEARTBEAT_URL, CONF_TG_MENTIONS, CONF_HA_NOTIFY
+    CONF_TG_TOKEN, CONF_TG_CHAT, CONF_GITHUB_REPO, CONF_GITHUB_TOKEN, DEFAULT_RADIUS, CONF_HEARTBEAT_URL, CONF_TG_MENTIONS, CONF_HA_NOTIFY, CONF_TG_TEST_CHAT, CONF_BARK_KEYS, CONF_NTFY_TOPIC
 )
 
 class UnwetterKiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -35,10 +35,13 @@ class UnwetterKiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Required(CONF_RADIUS_KM, default=DEFAULT_RADIUS): vol.All(vol.Coerce(float), vol.Range(min=1.0, max=15.0)),
             vol.Optional(CONF_TG_TOKEN, default=""): str,
             vol.Optional(CONF_TG_CHAT, default=""): str,
+            vol.Optional(CONF_TG_TEST_CHAT, default=""): str,
             vol.Optional(CONF_GITHUB_REPO, default=""): str,
             vol.Optional(CONF_GITHUB_TOKEN, default=""): str,
             vol.Optional(CONF_TG_MENTIONS, default=""): str,
             vol.Optional(CONF_HA_NOTIFY, default=""): str,
+            vol.Optional(CONF_BARK_KEYS, default=""): str,
+            vol.Optional(CONF_NTFY_TOPIC, default=""): str,
             vol.Optional(CONF_HEARTBEAT_URL, default=""): str,
         })
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
@@ -86,10 +89,13 @@ class UnwetterKiOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_RADIUS_KM, default=d.get(CONF_RADIUS_KM, DEFAULT_RADIUS)): vol.All(vol.Coerce(float), vol.Range(min=1.0, max=15.0)),
             vol.Optional(CONF_TG_TOKEN, default=d.get(CONF_TG_TOKEN, "")): str,
             vol.Optional(CONF_TG_CHAT, default=d.get(CONF_TG_CHAT, "")): str,
+            vol.Optional(CONF_TG_TEST_CHAT, default=d.get(CONF_TG_TEST_CHAT, "")): str,
             vol.Optional(CONF_GITHUB_REPO, default=d.get(CONF_GITHUB_REPO, "")): str,
             vol.Optional(CONF_GITHUB_TOKEN, default=d.get(CONF_GITHUB_TOKEN, "")): str,
             vol.Optional(CONF_TG_MENTIONS, default=d.get(CONF_TG_MENTIONS, "")): str,
             vol.Optional(CONF_HA_NOTIFY, default=d.get(CONF_HA_NOTIFY, "")): str,
+            vol.Optional(CONF_BARK_KEYS, default=d.get(CONF_BARK_KEYS, "")): str,
+            vol.Optional(CONF_NTFY_TOPIC, default=d.get(CONF_NTFY_TOPIC, "")): str,
             vol.Optional(CONF_HEARTBEAT_URL, default=d.get(CONF_HEARTBEAT_URL, "")): str,
         })
         return self.async_show_form(step_id="init", data_schema=schema)
