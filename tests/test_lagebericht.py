@@ -38,6 +38,7 @@ class TestLagebericht(unittest.TestCase):
             self.assertNotIn(verraeter, f)
         self.assertIn("STURMBÖEN, gilt noch nicht, beginnt Fr 01.01. 21:00 Uhr (in den nächsten 3 Stunden)", f)
         self.assertIn("23:00 Uhr (erst in mehr als 3 Stunden)", f)
+        self.assertIn("im Umkreis von 18:00 bis 21:00 Uhr: Böen 35,3 km/h", f)
         self.assertIn("Regnet es gerade in Sünzhausen? Ja", f)
         self.assertNotIn("17:00 Uhr:", f)
 

@@ -131,7 +131,7 @@ def angaben(st, jetzt):
     z += ["", "VORHERSAGE:"]
     if rv:
         z.append(f"- Radar-Vorschau Sünzhausen: nächste 60 Minuten {zahl(rv.get('naechste_60min_mm'), 'mm')}, nächste 120 Minuten {zahl(rv.get('naechste_120min_mm'), 'mm')}")
-    z.append(f"- Höchstwerte im Umkreis für die nächsten 3 Stunden: Böen {zahl(sp.get('max_boeen_kmh'), 'km/h')}, Regen {zahl(sp.get('regen_3h_mm'), 'mm')}; "
+    z.append(f"- Höchstwerte im Umkreis von {jetzt:%H}:00 bis {jetzt + timedelta(hours=3):%H}:00 Uhr: Böen {zahl(sp.get('max_boeen_kmh'), 'km/h')}, Regen {zahl(sp.get('regen_3h_mm'), 'mm')}; "
              f"Regen in 24 Stunden {zahl(sp.get('regen_24h_mm'), 'mm')}")
     z.append(f"- Boden mit Wasser gefüllt: {zahl(heim.get('bodensaettigung_prozent'), '%')}, Gewitterenergie (CAPE): {zahl(heim.get('cape'), 'J/kg')}")
     for name, g in (st.get("gefahren_check") or {}).items():
