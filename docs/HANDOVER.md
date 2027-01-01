@@ -1,4 +1,4 @@
-# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v3.0.0)
+# 📋 Übergabe-Dossier: Unwetter- & Flut-KI Wächter (Stand v3.0.1)
 
 Für alle, die am Projekt weiterarbeiten. Was der Wächter kann, steht in der [README](../README.md), die ausführliche Methodik auf der Webseite unter „Über die App & KI“.
 
@@ -77,6 +77,7 @@ Für alle, die am Projekt weiterarbeiten. Was der Wächter kann, steht in der [R
 * `kopie/`: Startprogramm für den Parallelbetrieb auf dem Pi (`/config/waechter_kopie`), sendet nichts, liest den laufenden Wächter nur. Vergleich in `protokoll/vergleich.csv`, `--stand` und `--probe`. Ende: Paketdatei löschen, YAML neu laden.
 * Webseiten-Prüfung vom Pi aus (Michael 27.12.): `helpers.pruefe_webseite` liest nach jedem Lauf die öffentliche status.json. Älter als 45 min oder nicht ladbar, und das seit 20 min: Nachricht nur an `ha_notify_service` mit Grund (`github_upload` gibt ihn jetzt zurück), alle 6 h, danach „wieder aktuell“. Sind GitHub und Webseite beide unerreichbar, fehlt das eigene Internet, das meldet healthchecks.io. In der Test-Kopie ohne Wirkung (kein Upload).
 * Böen-Lernen (Michael 27.12.): Open-Meteo nennt den Höchstwert der Stunde, verglichen wurde bisher die 10-Minuten-Böe. Neue Tabelle `boeen_std` mit `wind_gust_speed_60`, alte Werte zählen nicht mehr. Tabelle `messung` ist unverändert, damit der Rückweg auf v2.9.6 geht.
+* v3.0.1 (Michael 01.01.2027, Anlass: ROT mit „Böen bis 30.6 km/h“, drei Stunden vor dem Sturm): Löst nur der DWD den Sturmalarm aus, nennt der Text alle Sturmwarnungen mit amtlicher Stärke (aus `description_de`) und Beginn und die eigene Vorhersage für genau diesen Zeitraum (`_warnung_text`, `_boeen_im_zeitraum`). Ebenso Telegram-Zusatz, Selbstkontrolle und Klartext. Warnungen in status.json haben zusätzlich `von_iso`, `bis_iso`, `kmh`. Alarmregeln unverändert. Tests: `test_v301.py` (6).
 * Tests: `test_v300.py` (23), `test_kopie.py` (4), `test_selbstkontrolle.py` (25), `test_webseite.py` (11), `test_rueckmeldung.py` (6), `test_strasse.py` (9), gesamt 202.
 
 ### Teil von v3.0.0: Alarm-Sicherheit (vorher als v2.9.7 vorbereitet)

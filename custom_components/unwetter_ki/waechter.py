@@ -364,7 +364,7 @@ def letzte_ampeln(stunden=ROT_DAUER_H + 1, pfad=None):
         con.close()
 
 
-def pruefe_entscheidung(ampel, orte, radar, nc60, messung, cape, dwd, s, boeen_faktor, boden_extrem, glatt_eigen, gelb_gruende, verlauf):
+def pruefe_entscheidung(ampel, orte, radar, nc60, messung, cape, dwd, s, boeen_faktor, boden_extrem, glatt_eigen, gelb_gruende, verlauf, dwd_grund=""):
     """Rechnet jede Ampel unabhängig aus den Einzelwerten nach und meldet Widersprüche. Senkt oder hebt die Ampel nie.
     Anlass 27.12.2026: ROT "Schwere Böen bis 29 km/h (Schwelle 82)" fiel niemandem auf, weil nur die Daten geprüft wurden."""
     funde = []
@@ -391,7 +391,8 @@ def pruefe_entscheidung(ampel, orte, radar, nc60, messung, cape, dwd, s, boeen_f
     akut = [x for x in dwd if not x.get("spaeter")]
     werte = f"Eigene Werte: Böen {z(boeen)} km/h (Grenze {z(s['sturm_alarm'])}), Regen {z(regen_1h)} mm/h (Grenze {z(g1)})"
     if ampel == "ROT" and not eigene:
-        if akut: melde("Entscheidung", "GELB", f"ROT nur wegen der DWD-Warnung „{akut[0]['headline']}“. {werte}. Bitte prüfen")
+        if akut and dwd_grund: melde("Entscheidung", "GELB", f"ROT nur wegen der DWD-Warnung. {dwd_grund} Nächste 3 Stunden: {werte}. Bitte prüfen")
+        elif akut: melde("Entscheidung", "GELB", f"ROT nur wegen der DWD-Warnung „{akut[0]['headline']}“. {werte}. Bitte prüfen")
         else: melde("Entscheidung", "ROT", f"ROT ohne erkennbaren Grund. {werte}. Bitte prüfen")
     elif ampel != "ROT" and eigene:
         melde("Entscheidung", "ROT", f"Alarm fehlt: {', '.join(eigene)}, die Ampel steht aber nicht auf ROT. Bitte prüfen")
