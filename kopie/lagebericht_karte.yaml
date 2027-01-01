@@ -6,7 +6,7 @@ content: |
   **Stand:** {{ state_attr(s, 'stand') }}{% if state_attr(s, 'zustand') != 'ok' %} · ⚠️ {{ state_attr(s, 'zustand') }}{% endif %}
 
   {% for b in liste %}
-  **{{ b.ki }}:** {% if b.fehler %}nicht erreichbar{% else %}Stufe **{{ b.stufe }}**
+  **{{ b.ki }}** ({{ b.modell or '-' }}): {% if b.fehler %}nicht erreichbar{% else %}Stufe **{{ b.stufe }}**
 
   {{ b.lage }}
 

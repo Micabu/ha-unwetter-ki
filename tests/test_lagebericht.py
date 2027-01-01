@@ -76,6 +76,12 @@ class TestLagebericht(unittest.TestCase):
         self.assertEqual((b["fehler"], b["stufe"]), ("", "ORANGE"))
         self.assertEqual([c.kwargs["json"]["model"] for c in p.call_args_list], ["gross", "klein"])
 
+    def test_ueberlastet_503(self):
+        with mock.patch("time.sleep") as s, mock.patch("requests.post", side_effect=[antwort("", 503), antwort(GUT)]):
+            self.assertEqual(L.bericht(KI, L.angaben(ST, JETZT))["modell"], "gross")
+        with mock.patch("time.sleep"), mock.patch("requests.post", side_effect=[antwort("", 503)] * 3 + [antwort(GUT)]):
+            self.assertEqual(L.bericht(KI, L.angaben(ST, JETZT))["modell"], "klein")
+
     def test_ausfall_ist_kein_gruen_und_verraet_keinen_schluessel(self):
         with mock.patch("requests.post", side_effect=lambda *a, **k: antwort("Unsinn")):
             L.lauf(True)
@@ -92,7 +98,7 @@ class TestLagebericht(unittest.TestCase):
         self.assertEqual(p.call_count, 1)
         self.assertEqual(p.call_args.args[0], "http://ki.test/v1/chat/completions")
         self.assertEqual(L.lies(L.ERGEBNIS), ST)
-        self.assertIn(";ORANGE;ROT;ROT;NEIN;ja;", open(L.LISTE).read())
+        self.assertIn(";ORANGE;ROT;ROT;gross;NEIN;ja;", open(L.LISTE).read())
 
     def test_alte_daten(self):
         os.utime(L.ERGEBNIS, (1, 1))

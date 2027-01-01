@@ -14,7 +14,7 @@ ORDNER = os.path.dirname(os.path.abspath(__file__))
 ERGEBNIS, ZUGANG = os.path.join(ORDNER, "daten", "ergebnis.json"), os.path.join(ORDNER, "ki_zugang.json")
 ANZEIGE, MERKER = os.path.join(ORDNER, "lagebericht.json"), os.path.join(ORDNER, "daten", "lagebericht_merker.json")
 LISTE, EINGABEN = os.path.join(ORDNER, "protokoll", "lageberichte.csv"), os.path.join(ORDNER, "protokoll", "lagebericht_eingaben.jsonl")
-SPALTEN = ["zeit", "ki", "stufe_ki", "stufe_test", "stufe_original", "gleich", "zahlen_ok", "sekunden", "lage", "grund", "unsicher", "fehler"]
+SPALTEN = ["zeit", "ki", "stufe_ki", "stufe_test", "stufe_original", "modell", "gleich", "zahlen_ok", "sekunden", "lage", "grund", "unsicher", "fehler"]
 STUFEN = ["GRÜN", "GELB", "ORANGE", "ROT"]
 MAX_ALTER_MIN, MAX_PRO_TAG, RESERVE = 45, 30, 10       # die Reserve bleibt für Änderungen der Lage frei
 ABSTAND_MIN = {"GRÜN": 180}                            # sonst stündlich
@@ -185,10 +185,14 @@ def frage(ki, fakten, hinweis=""):
     fehler = None
     for modell in [ki["modell"]] + ([ki["ersatzmodell"]] if ki.get("ersatzmodell") else []):
         try:
-            r = requests.post(ki["adresse"].rstrip("/") + "/chat/completions", json={**daten, "model": modell}, headers=kopf, timeout=ki.get("wartezeit", 120))
+            for pause in (30, 60, 0):                  # 503 = Dienst überlastet, geht meist schnell vorbei
+                r = requests.post(ki["adresse"].rstrip("/") + "/chat/completions", json={**daten, "model": modell}, headers=kopf, timeout=ki.get("wartezeit", 120))
+                if r.status_code != 503 or not pause:
+                    break
+                time.sleep(pause)
             if r.status_code != 200:
                 raise RuntimeError(f"{modell}: Antwort {r.status_code}")
-            return auswerten(r.json()["choices"][0]["message"]["content"])
+            return {**auswerten(r.json()["choices"][0]["message"]["content"]), "modell": modell}
         except (requests.RequestException, RuntimeError, ValueError, KeyError, IndexError, TypeError) as err:
             fehler = f"{type(err).__name__}: {str(err)[:150]}"
     raise RuntimeError(fehler)
@@ -204,7 +208,7 @@ def bericht(ki, fakten):
             falsch = erfundene_zahlen(a, fakten)
         return {"ki": ki["name"], **a, "zahlen_ok": not falsch, "falsche_zahlen": falsch, "sekunden": round(time.time() - t0), "fehler": ""}
     except Exception as err:
-        return {"ki": ki["name"], "lage": "", "stufe": "", "grund": "", "unsicher": "", "zahlen_ok": False, "falsche_zahlen": [],
+        return {"ki": ki["name"], "lage": "", "stufe": "", "grund": "", "unsicher": "", "modell": "", "zahlen_ok": False, "falsche_zahlen": [],
                 "sekunden": round(time.time() - t0), "fehler": str(err)[:200]}
 
 
