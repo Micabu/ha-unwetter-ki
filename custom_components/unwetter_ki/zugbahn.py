@@ -242,8 +242,9 @@ def schritt(zustand, ts, bilder, kuenftig=None, aktuell=True):
 
 
 # ---------------------------------------------------------------- Abruf, Zustand, Archiv
-def _hole(lat, lon, von, bis, umkreis=UMKREIS_KM):
-    """Radarfelder über Bright Sky, auf das Dorf zentriert und nach Norden gedreht: {Zeit: mm/h}."""
+def _hole(lat, lon, von, bis, umkreis=UMKREIS_KM, nur_gemessen=False):
+    """Radarfelder über Bright Sky, auf das Dorf zentriert und nach Norden gedreht: {Zeit: mm/h}.
+    Ist das neueste Bild noch nicht da, steht an seiner Stelle schon die Vorhersage (Quelle mit älterer Zeit). nur_gemessen lässt sie weg."""
     f = "%Y-%m-%dT%H:%M:%SZ"
     r = requests.get(BS_RADAR, params={"lat": lat, "lon": lon, "distance": (umkreis + 3) * 1000, "date": von.strftime(f), "last_date": bis.strftime(f), "format": "compressed"}, timeout=20)
     r.raise_for_status()
@@ -255,11 +256,15 @@ def _hole(lat, lon, von, bis, umkreis=UMKREIS_KM):
     if k < min(20, umkreis):
         raise ValueError(f"Dorf liegt nicht in der Bildmitte: {pos} {bb}")
     for rec in j.get("radar") or []:
+        zeit = datetime.fromisoformat(str(rec["timestamp"]).replace("Z", "+00:00"))
+        quelle = str(rec.get("source") or "").rsplit("::", 1)[-1]
+        if nur_gemessen and quelle and datetime.fromisoformat(quelle.replace("Z", "+00:00")) != zeit:
+            continue
         m = _radar_matrix(rec, h, b)
         if m is None:
             continue
         m = np.where(m > 6000, 0.0, m)[zy - k:zy + k + 1, zx - k:zx + k + 1][::-1] * 0.12   # Fehlwerte weg, 0,01 mm je 5 min -> mm/h
-        out[datetime.fromisoformat(str(rec["timestamp"]).replace("Z", "+00:00"))] = m
+        out[zeit] = m
     return out
 
 
@@ -268,9 +273,9 @@ def _archiviere(zeilen):
         return
     con = sqlite3.connect(ARCHIV_DB, timeout=20)
     try:
-        con.execute("""CREATE TABLE IF NOT EXISTS zugbahn (zeit TEXT PRIMARY KEY, stufe TEXT, zellen INTEGER, abstand REAL, naechster REAL, ankunft REAL, mm_h REAL,
+        con.execute("""CREATE TABLE IF NOT EXISTS zugbahn_gemessen (zeit TEXT PRIMARY KEY, stufe TEXT, zellen INTEGER, abstand REAL, naechster REAL, ankunft REAL, mm_h REAL,
                        summe REAL, dwd_km REAL, dwd_min REAL, dwd_mm REAL, eigen_mm REAL, regen_jetzt REAL, ende TEXT, dwd_mittel REAL)""")
-        con.executemany("INSERT OR REPLACE INTO zugbahn VALUES (" + ",".join("?" * 15) + ")", [
+        con.executemany("INSERT OR REPLACE INTO zugbahn_gemessen VALUES (" + ",".join("?" * 15) + ")", [
             (e["stand"][:16], e["stufe"], e["zellen"], *(e["eigen"].get(k) for k in ("abstand_km", "naechster_km", "ankunft_min", "mm_h", "summe_mm")),
              *(e["dwd"].get(k) for k in ("naechster_km", "ankunft_min", "summe_mm")), e["regen_eigen_60min_mm"], e["regen_jetzt_mm_h"], ende, e["dwd"].get("mittel_mm")) for e, ende in zeilen])
         con.commit()
@@ -295,7 +300,7 @@ def lauf(lat, lon, hoechstalter_s=0, jetzt=None):
         luecke = jetzt - ab > timedelta(minutes=45)
         if luecke:  # nach einer Pause nicht an einer alten Zelle weiterrechnen
             ab = jetzt - timedelta(minutes=15); zu.pop("aktiv", None); zu.pop("treffer", None)
-        bilder = {t: m for t, m in _hole(lat, lon, ab - timedelta(minutes=16), jetzt).items() if t <= jetzt}
+        bilder = {t: m for t, m in _hole(lat, lon, ab - timedelta(minutes=16), jetzt, nur_gemessen=True).items() if t <= jetzt}
         if not bilder or jetzt - max(bilder) > timedelta(minutes=ALT_MIN):
             raise ValueError("kein aktuelles Radarbild")
         neu, zeilen, erg = sorted(t for t in bilder if t > ab), [], alt

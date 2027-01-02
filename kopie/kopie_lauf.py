@@ -264,7 +264,7 @@ def zugbahnstand():
     """Zugbahn: Zahl der Auslösungen und wie gut eigene Rechnung und DWD-Vorschau die nächste Stunde getroffen haben."""
     try:
         con = sqlite3.connect(f"file:{os.path.join(DATEN, 'lernen', 'pruef_archiv.db')}?mode=ro", uri=True, timeout=20)
-        r = con.execute("SELECT zeit, stufe, eigen_mm, dwd_mittel, regen_jetzt, ende FROM zugbahn ORDER BY zeit").fetchall()
+        r = con.execute("SELECT zeit, stufe, eigen_mm, dwd_mittel, regen_jetzt, ende FROM zugbahn_gemessen ORDER BY zeit").fetchall()
         con.close()
     except sqlite3.OperationalError:
         return print("Zugbahn: noch keine Werte")
@@ -273,13 +273,15 @@ def zugbahnstand():
     wechsel = lambda s: sum(x[1] == s and (i == 0 or r[i - 1][1] != s) for i, x in enumerate(r))
     print(f"Zugbahn: {len(r)} Radarbilder seit {r[0][0].replace('T', ' ')} UTC, {wechsel('ORANGE')}-mal ORANGE, {wechsel('ROT')}-mal ROT, {sum(bool(x[5]) for x in r)} Schlussmeldungen")
     jetzt = {datetime.fromisoformat(x[0]): x[4] or 0.0 for x in r}
-    for name, k in (("Eigene Rechnung", 2), ("DWD-Vorschau", 3)):
-        d = []
-        for x in r:
-            folge = [jetzt.get(datetime.fromisoformat(x[0]) + timedelta(minutes=5 * i)) for i in range(1, 13)]
-            if x[k] is not None and None not in folge and max(x[k], sum(folge) / 12) >= 0.5:
-                d.append(abs(x[k] - sum(folge) / 12))
-        print(f"  {name}: " + (f"im Mittel {sum(d) / len(d):.1f} mm daneben ({len(d)} Regenstunden geprüft)" if d else "noch keine volle Stunde mit mindestens 0,5 mm Regen zum Vergleichen"))
+    paare = []                                         # beide Rechnungen an denselben Stunden messen, sonst ist der Vergleich ungerecht
+    for x in r:
+        folge = [jetzt.get(datetime.fromisoformat(x[0]) + timedelta(minutes=5 * i)) for i in range(1, 13)]
+        if None not in folge and x[2] is not None and x[3] is not None and max(x[2], x[3], sum(folge) / 12) >= 0.5:
+            paare.append((x[2], x[3], sum(folge) / 12))
+    if not paare:
+        return print("  Vergleich mit dem DWD: noch keine volle Stunde mit mindestens 0,5 mm Regen")
+    for name, k in (("Eigene Rechnung", 0), ("DWD-Vorschau", 1)):
+        print(f"  {name}: im Mittel {sum(abs(p[k] - p[2]) for p in paare) / len(paare):.1f} mm daneben ({len(paare)} Vorhersagen für je eine Stunde)")
 
 
 def strassenstand(r):

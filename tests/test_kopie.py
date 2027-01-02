@@ -109,6 +109,11 @@ class TestKopie(unittest.TestCase):
         r = self.start("--zugbahn"); self.assertEqual(r.returncode, 0, r.stderr[-1500:]); self.assertIn("Zugbahn UNBEKANNT", r.stdout)
         self.assertEqual({**summe(STORE), **summe(LERN)}, vorher); self.assertFalse(os.path.exists(f"{ORT}/protokoll/zugbahn.csv"))
         self.assertIn("Zugbahn: noch keine Werte", self.start("--stand").stdout)
+        con = sqlite3.connect(f"{ORT}/daten/lernen/pruef_archiv.db")
+        con.execute("CREATE TABLE zugbahn_gemessen (zeit TEXT, stufe TEXT, eigen_mm REAL, dwd_mittel REAL, regen_jetzt REAL, ende TEXT)")
+        con.executemany("INSERT INTO zugbahn_gemessen VALUES (?,?,?,?,?,?)", [(f"2027-01-02T{10 + i // 12}:{i % 12 * 5:02}", "KEINE", 2.0, None if i else 1.5, 1.0, "") for i in range(13)]); con.commit(); con.close()
+        aus = self.start("--stand").stdout
+        self.assertIn("Eigene Rechnung: im Mittel 1.0 mm daneben (1 Vorhersagen", aus); self.assertIn("DWD-Vorschau: im Mittel 0.5 mm daneben (1 Vorhersagen", aus)
 
     def test_probe_aendert_vergleich_nicht(self):
         soll = {"normal": "Ersatz 0", "open-meteo": "Ersatz 9", "heimatpunkt": "Punkte 8", "alles": "KEINE WETTERDATEN"}

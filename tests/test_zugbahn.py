@@ -111,7 +111,15 @@ class TestAbruf(Basis):
         e = self.l(folge(self.jetzt, -8, 16, 1, -2, r=5))
         self.assertEqual((e["stufe"], e["eigen"]["richtung"]), ("ROT", "Nordwesten"), e)
         self.assertLessEqual(e["dwd"]["naechster_km"], 5)
-        con = sqlite3.connect(zb.ARCHIV_DB); self.assertGreaterEqual(con.execute("SELECT COUNT(*) FROM zugbahn").fetchone()[0], 3); con.close()
+        con = sqlite3.connect(zb.ARCHIV_DB); self.assertGreaterEqual(con.execute("SELECT COUNT(*) FROM zugbahn_gemessen").fetchone()[0], 3); con.close()
+
+    def test_vorhersage_zaehlt_nicht_als_messung(self):
+        f = folge(self.jetzt, -8, 16, 1, -2, r=5); neu = max(t for t in f if t <= self.jetzt); echt = bright_sky(f)
+        def get(url, params=None, **kw):
+            a = echt(url, params=params, **kw)
+            for x in a.json()["radar"]: x["source"] = "RADARCOMP::RV::" + min(datetime.fromisoformat(x["timestamp"]), neu - timedelta(minutes=5)).isoformat()
+            return a
+        self.assertEqual(datetime.fromisoformat(self.l(get)["stand"]), neu - timedelta(minutes=5))
 
     def test_zwischenspeicher(self):
         a = self.l(folge(self.jetzt, -8, 16, 1, -2, r=5))
