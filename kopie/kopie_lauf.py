@@ -279,7 +279,7 @@ def zugbahnstand():
             folge = [jetzt.get(datetime.fromisoformat(x[0]) + timedelta(minutes=5 * i)) for i in range(1, 13)]
             if x[k] is not None and None not in folge and max(x[k], sum(folge) / 12) >= 0.5:
                 d.append(abs(x[k] - sum(folge) / 12))
-        print(f"  {name}: " + (f"im Mittel {sum(d) / len(d):.1f} mm daneben ({len(d)} Regenstunden geprüft)" if d else "noch kein Regen zum Prüfen"))
+        print(f"  {name}: " + (f"im Mittel {sum(d) / len(d):.1f} mm daneben ({len(d)} Regenstunden geprüft)" if d else "noch keine volle Stunde mit mindestens 0,5 mm Regen zum Vergleichen"))
 
 
 def strassenstand(r):

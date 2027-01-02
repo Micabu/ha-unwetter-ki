@@ -176,10 +176,11 @@ def _uhr(ts):
     return ts.astimezone(TZ).strftime("%H:%M")
 
 
-def lagetext(stufe, z, dwd, ts):
+def lagetext(stufe, z, dwd, ts, regen=0.0):
     """Ein Satz für Alarm und Anzeige. Zeiten sind Schätzungen, deshalb auf 5 Minuten gerundet."""
     if stufe == "KEINE":
-        return "Keine Regenzelle auf dem Weg zum Dorf."
+        art = "leicht" if regen < 2.5 else "mäßig" if regen < 10 else "kräftig"
+        return "Keine starke Regenzelle auf dem Weg zum Dorf." + (f" Im Dorf regnet es {art} (bis {f'{regen:.1f}'.replace('.', ',')} mm/h)." if regen >= 0.1 else "")
     if z is None or stufe == "ORANGE" and z["naechster_km"] > VORWARN_KM:
         return f"Laut DWD-Radarvorschau erreicht Starkregen in etwa {dwd['ankunft_min']} Minuten das Dorf."
     wo = f"{z['abstand_km']:.0f} km im {richtung(z['x'], z['y'])}"
@@ -236,7 +237,7 @@ def schritt(zustand, ts, bilder, kuenftig=None, aktuell=True):
     r = lambda v, n=1: None if v is None else round(v, n)
     eigen = {} if z is None else {"abstand_km": r(z["abstand_km"]), "naechster_km": r(z["naechster_km"]), "ankunft_min": round(z["ankunft_min"]), "mm_h": r(z["mm_h"]),
                                   "summe_mm": r(z["summe_mm"]), "richtung": richtung(z["x"], z["y"]), "tempo_kmh": round(math.hypot(z["vx"], z["vy"]) * 12)}
-    return {"stufe": stufe, "text": lagetext(stufe, z, dwd, ts), "stand": ts.isoformat(), "zellen": len(liste), "eigen": eigen, "dwd": dwd or {},
+    return {"stufe": stufe, "text": lagetext(stufe, z, dwd, ts, float(dorf.max()) * 12), "stand": ts.isoformat(), "zellen": len(liste), "eigen": eigen, "dwd": dwd or {},
             "regen_eigen_60min_mm": r(gesamt_mm, 2), "regen_jetzt_mm_h": r(float(dorf.mean()) * 12, 2)}
 
 

@@ -54,6 +54,12 @@ class TestRechnung(unittest.TestCase):
         self.assertEqual(zb.einstufen([], {**d, "summe_mm": 12.0})[0], "ORANGE")
         self.assertEqual(zb.einstufen([{**t[0], "summe_mm": 3, "mm_h": 30}], d)[0], "KEINE")        # kurzer Schauer
 
+    def test_text_ohne_starke_zelle(self):
+        t = lambda mm: zb.schritt({}, datetime.now(timezone.utc), [LEER, LEER, LEER, LEER + mm])["text"]
+        self.assertEqual(t(0), "Keine starke Regenzelle auf dem Weg zum Dorf.")
+        self.assertEqual(t(1.8), "Keine starke Regenzelle auf dem Weg zum Dorf. Im Dorf regnet es leicht (bis 1,8 mm/h).")
+        self.assertIn("regnet es mäßig", t(5.0))
+
     def test_leeres_und_lueckenhaftes_bild(self):
         self.assertEqual(zb.schritt({}, datetime.now(timezone.utc), [None, None, None, LEER])["stufe"], "KEINE")
         zb.schritt({}, datetime.now(timezone.utc), [None, None, None, fleck(0, 0)])
