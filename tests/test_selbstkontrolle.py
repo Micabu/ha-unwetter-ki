@@ -60,6 +60,19 @@ class TestFallVom27Dezember(Welt):
         self.assertEqual((st["ampel"], st["selbstkontrolle"]), ("GELB", []))
 
 
+class TestSturmnacht(Welt):
+    """01./02.01.2027: ROT war durch die amtliche Warnung begründet, die Selbstkontrolle meldete trotzdem mehrmals "bitte prüfen"."""
+    def test_amtlicher_schwerer_sturm_ohne_befund(self):
+        for ev, hl in (("SCHWERE STURMBÖEN", "Amtliche WARNUNG vor SCHWEREN STURMBÖEN"), ("ORKANARTIGE BÖEN", "Amtliche UNWETTERWARNUNG vor ORKANARTIGEN BÖEN")):
+            with self.subTest(ev):
+                n = self.nachrichten()
+                st, tg = self.l(alerts=[WARN(ev, hl)], boeen=32.8)
+                self.assertEqual((st["ampel"], st["selbstkontrolle"]), ("ROT", []))
+                self.assertEqual([x["stufe"] for x in st["plausi"]["pruefungen"] if x["check"] == "Entscheidung"], ["GRUEN"])
+                self.assertEqual([x for x in n if "prüfen" in x[0]], [])
+                if ev.startswith("SCHWERE"): self.assertIn("ALARM", tg)  # Alarm unverändert
+
+
 class TestSelbstkontrolle(Welt):
     def test_ruhige_lage_und_echte_alarme_ohne_befund(self):
         for kw in ({}, {"boeen": 95.0}, {"regen": 12.0, "boden": 0.44}, {"temp": 0.0, "regen": 2.0}, {"boeen": 65.0}):
@@ -82,6 +95,19 @@ class TestSelbstkontrolle(Welt):
     def pruefe(self, ampel, orte=None, dwd=(), verlauf=(), gruende=("x",), **s):
         w = {"regen_1h_mm": 0, "regen_3h_mm": 0, "regen_24h_mm": 0, "boeen_kmh": 20, "regen_risiko_prozent": 5, "bodensaettigung_prozent": 60}
         return uk.waechter.pruefe_entscheidung(ampel, orte or {HEIM: w}, {}, 0, (0, 0), 0, list(dwd), {**self.settings(), **s}, 1.0, False, "GRUEN", list(gruende), list(verlauf))
+
+    def test_lange_rot_nur_ohne_sturmwarnung_melden(self):
+        rot = [(datetime.now() - timedelta(minutes=10 * i), "ROT") for i in range(75, 0, -1)]
+        warn = [{"event": "SCHWERE STURMBÖEN", "headline": "Amtliche WARNUNG vor SCHWEREN STURMBÖEN", "spaeter": False, "vorab": False}]
+        lage = {HEIM: {"boeen_kmh": 60}}
+        self.assertEqual(self.pruefe("ROT", lage, verlauf=rot, dwd=warn), [])
+        checks = {x["check"]: x["stufe"] for x in self.pruefe("ROT", lage, verlauf=rot, dwd=[])}
+        self.assertEqual(checks, {"Entscheidung": "ROT", "Dauer": "GELB"}, "Warnung vorbei, Ampel noch ROT: sofort melden")
+        w = {"regen_1h_mm": 0, "boeen_kmh": 20}
+        f = uk.waechter.pruefe_entscheidung("ROT", {HEIM: w}, {}, 0, (0, 0), 0, [{**warn[0], "event": "GLATTEIS", "headline": "Amtliche WARNUNG vor GLATTEIS"}], self.settings(), 1.0, False, "GRUEN", [], [], dwd_grund="DWD: Glatteis ab 5 Uhr.")
+        self.assertIn("DWD: Glatteis ab 5 Uhr. Nächste 3 Stunden", f[0]["text"], "andere Warnungen werden weiter nachgefragt")
+        for zusatz in ({"spaeter": True}, {"vorab": True}):
+            self.assertTrue(self.pruefe("ROT", lage, verlauf=rot, dwd=[{**warn[0], **zusatz}]), zusatz)
 
     def test_findet_jede_art_von_widerspruch(self):
         hoch = {HEIM: {"boeen_kmh": 100}}

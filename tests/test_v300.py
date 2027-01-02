@@ -98,10 +98,37 @@ class TestAlarmregeln(V297):
 
     def test_wiederholung_leise_neues_laut(self):
         _, m = self.l(boeen=100.0); self.assertEqual(self.leise(0), [False, True, True]); self.assertEqual(m.count("Fehlwarnungen sind möglich"), 1)
-        n = len(self.posts); _, m = self.l(61, boeen=100.0); self.assertEqual(set(self.leise(n)), {True}); self.assertIn("DAUERT AN", m)
-        n = len(self.posts); _, m = self.l(71, boeen=100.0, regen=20.0, boden=0.44)   # neue Flutgefahr
+        n = len(self.posts); self.l(61, boeen=100.0); self.assertEqual(self.leise(n), [], "stündlich war zu viel (Michael 02.01.2027)")
+        n = len(self.posts); _, m = self.l(121, boeen=100.0); self.assertEqual(self.leise(n), [True]); self.assertIn("DAUERT AN", m)
+        n = len(self.posts); _, m = self.l(131, boeen=100.0, regen=20.0, boden=0.44)   # neue Flutgefahr
         self.assertEqual(self.leise(n), [False, True, True]); self.assertIn("STURZFLUT", m)
-        n = len(self.posts); self.l(100, boeen=100.0, regen=30.0, boden=0.44); self.assertEqual(self.leise(n), [False, True, True])   # deutlich mehr Regen
+        n = len(self.posts); self.l(160, boeen=100.0, regen=30.0, boden=0.44); self.assertEqual(self.leise(n), [False, True, True])   # deutlich mehr Regen
+
+    def manager(self, minute, boeen=100, typ="STURM", ampel="ROT", r3h=0, tg=True):
+        """Alarm-Ablauf direkt: [(stumm, erste Zeile)] der Telegram-Nachrichten und Zahl der Weckrufe."""
+        tgs, weck, jetzt = [], [], 1.8e9 + minute * 60
+        with mock.patch.object(helpers, "sende_telegram", lambda c, t, reply_markup=None, leise=False: (tgs.append((leise, t.split("\n")[0])), tg)[1]), mock.patch.object(helpers.time, "sleep"), \
+             mock.patch.object(helpers, "sende_ha_wecker", lambda *a, **k: weck.append(k)), mock.patch.object(helpers, "sende_weckruf", lambda *a, **k: weck.append(k)), mock.patch.object(helpers.time, "time", lambda: jetzt):
+            helpers.alarm_manager({"ort": "Sünzhausen"}, ampel, typ, "Grund", "", r3h, boeen)
+        return tgs, len(weck)
+
+    def test_sturmnacht_alle_zwei_stunden_eine_nachricht(self):
+        """Nacht 01./02.01.2027 nachgespielt: Läufe alle 10 Min von 18:01 bis 07:51, vorher 14 x 3 Nachrichten."""
+        boeen = lambda m: 32.8 if m < 90 else 41 if m < 120 else 60.1 if m < 200 else 85.3 if m < 340 else 91 if m < 600 else 65
+        alle = {m: self.manager(m, boeen(m)) for m in range(0, 831, 10)}
+        laut = {m: w for m, (_, w) in alle.items() if w}; self.assertEqual(laut, {0: 2}, "nur einmal laut")
+        still = {m: t for m, (t, _) in alle.items() if t and m}
+        self.assertTrue(all(len(t) == 1 and t[0][0] for t in still.values()), still)
+        self.assertEqual([m for m, t in still.items() if "WIRD STÄRKER" in t[0][1]], [120, 200])
+        self.assertEqual(sorted(still), [120, 200, 330, 460, 590, 720])
+
+    def test_andere_gefahr_wartet_nicht_zwei_stunden(self):
+        self.manager(0); t, w = self.manager(61, typ="HAGEL"); self.assertEqual((t[0][0], w), (False, 2))
+        t, w = self.manager(71, typ="FLUT", r3h=30); self.assertEqual((t[0][0], w), (False, 2))
+
+    def test_gestoerte_erinnerung_bleibt_leise(self):
+        self.manager(0); self.assertEqual(self.manager(121, tg=False)[1], 0)
+        t, w = self.manager(131); self.assertEqual(([x[0] for x in t], w), ([True], 0)); self.assertEqual(self.manager(141)[0], [])
 
     def test_nachgeholter_alarm_ist_laut(self):
         self.l(boeen=100.0, tg=False); n = len(self.posts); self.l(10, boeen=100.0); self.assertEqual(self.leise(n), [False, True, True])
@@ -170,7 +197,7 @@ class TestWeckruf(V297):
         self.assertEqual([(x["device_keys"], x["level"], x["call"]) for x in b], [(["K1", "K2"], "critical", "1")]); self.assertEqual([(x["topic"], x["priority"]) for x in n], [("dorf", 5)])
         self.assertIn("Fehlwarnungen sind möglich", b[0]["body"])
         self.assertEqual(self.alarm(minute=20)[:2], ([], []))
-        b, n, _ = self.alarm(minute=61); self.assertEqual((b[0]["level"], "call" in b[0], n[0]["priority"]), ("passive", False, 2))
+        b, n, _ = self.alarm(minute=121); self.assertEqual((b, n), ([], []))  # Erinnerung nur noch in Telegram
         self.alarm("GRUEN", minute=70); b, n, _ = self.alarm("GRUEN", minute=95); self.assertEqual((b[0]["title"], b[0]["level"], n[0]["priority"]), ("✅ Entwarnung", "passive", 2))
 
     def test_testmodus_weckt_nur_testgeraet(self):

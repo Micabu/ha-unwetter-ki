@@ -1,10 +1,14 @@
-# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v3.0.1)
+# ⛈ Unwetter- & Flut-KI Wächter für Home Assistant (v3.0.2)
 
 Ein lokales Frühwarnsystem für **Sturzflut und Hangabfluss, Dauerregen, Sturm, Hagel und Glatteis**. Die Integration läuft auf einem Raspberry Pi 5 mit Home Assistant OS, wertet alle 10 Minuten Wettermodelle, Radar, Messwerte und amtliche Warnungen aus und setzt daraus eine Ampel. Bei Rot alarmiert sie per Telegram und auf Wunsch so laut, dass auch ein stummes Handy klingelt.
 
 Entstanden ist sie für Sünzhausen bei Freising, die Webseite dazu: [suenzhausen-wetter](https://github.com/Micabu/suenzhausen-wetter).
 
 > Privates Projekt ohne Gewähr. Fehlalarme und verpasste Warnungen sind möglich. Es ersetzt keine amtlichen Warnungen (DWD WarnWetter, NINA, Hochwassernachrichtendienst Bayern). Bei Gefahr: 112.
+
+## Neu in v3.0.2
+- **Weniger Nachrichten bei langem Rot:** Nach dem lauten Alarm kommt nur noch alle 2 Stunden eine einzelne stille Telegram-Nachricht, bei deutlich stärkerem Sturm sofort.
+- **Selbstkontrolle:** Eine amtliche Warnung vor schwerem Sturm gilt als Begründung für Rot, der Betreiber bekommt dafür keine Rückfrage mehr.
 
 ## Neu in v3.0.1
 - **Echter Grund im Alarm:** Sturmwarnungen nennen Beginn, amtliche Windstärke und die eigene Vorhersage für diese Zeit statt der Böen der nächsten 3 Stunden.
@@ -22,7 +26,7 @@ Entstanden ist sie für Sünzhausen bei Freising, die Webseite dazu: [suenzhause
 ## Die Ampel
 | Farbe | Bedeutung | Nachricht |
 |---|---|---|
-| 🔴 **Rot** | Akute Gefahr im Ort oder bis 5 km | Alarm mit Ton, danach höchstens stündlich eine stille Erinnerung, am Ende die Entwarnung |
+| 🔴 **Rot** | Akute Gefahr im Ort oder bis 5 km | Alarm mit Ton, danach höchstens alle 2 Stunden eine stille Erinnerung, am Ende die Entwarnung |
 | 🟠 **Orange** | Amtliche Warnung, die später ROT auslöst (mehr als 3 h vor Beginn), Waldbrandstufe 4–5 oder Hitze ab 35 °C | eine leise Nachricht, nie Wecker |
 | 🟡 **Gelb** | Hinweis, amtliche Warnung oder Unwetter im weiteren Umkreis | keine; nur bei amtlichem Regen-Unwetter eine leise Vorwarnung |
 | 🟢 **Grün** | keine Gefahr erkennbar | keine |

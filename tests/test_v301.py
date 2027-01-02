@@ -40,9 +40,8 @@ class TestGrund(Welt):
         self.assertRegex(tg, r"STURMGEFAHR \(ab .*Uhr, laut DWD bis 110 km/h\)")
         kl = st["meldungen"]["aktuell"][0]["klartext"]
         self.assertNotIn("harmlos", kl); self.assertIn("Wegen der Sturmwarnung", kl)
-        f = self.funde(st)["Entscheidung"]["text"]
-        self.assertIn("ab ", f); self.assertIn("etwa 80 km/h", f); self.assertIn("Nächste 3 Stunden", f)
-        self.assertTrue([n for n in nachr if "etwa 80 km/h" in n[1]])
+        self.assertEqual(self.funde(st), {}, "seit 02.01.: amtlicher schwerer Sturm begründet ROT, keine Rückfrage an Michael")
+        self.assertEqual([n for n in nachr if "prüfen" in n[0]], [])
 
     def test_sturm_laeuft_schon(self):
         st, _ = self.l(alerts=self.warnungen(-3), boeen=70.0)
