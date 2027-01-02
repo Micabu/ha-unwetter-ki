@@ -61,7 +61,7 @@ class TestAnmeldung(V297):
         antwort, bark, ntfy, _ = self.bot(f"/start a_{KANAL}")
         self.assertIn("Angemeldet (Android-Handy)", antwort[0]); self.assertEqual((bark, ntfy[0]["topic"], ntfy[0]["priority"]), ([], KANAL, 5))
         self.assertEqual([(x["topic"], x["priority"]) for x in self.alarm()[1]], [(KANAL, 5)])
-        self.assertEqual(self.alarm(minute=61)[1], [])   # stündliche Wiederholung nur in Telegram
+        self.assertEqual((self.alarm(minute=61), self.alarm(minute=121)), (([], []), ([], [])))   # Erinnerung nur in Telegram
 
     def test_falscher_schluessel(self):
         antwort, *_ = self.bot(f"/start i_{KEY}", bark=400); self.assertIn("kennt diesen Schlüssel nicht", antwort[0]); self.assertEqual(anmeldung.empfaenger("i"), [])

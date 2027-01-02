@@ -350,6 +350,7 @@ def bewerte_lauf(ampel, plausi_stufe, radar_ok, station_ok, modelle_3h, schwelle
 
 
 # ---------------------------------------------------------------- Selbstkontrolle jeder Entscheidung (v3.0.0)
+SCHWERER_STURM = ("SCHWERE STURM", "SCHWEREN STURM", "ORKAN")  # reicht allein für ROT (bewusst eigene Liste, unabhängig von STURM_ROT)
 AMTLICH_AKUT = ("GEWITTER", "HAGEL", "STURM", "ORKAN", "GLATTEIS")  # Regen und Tauwetter: eigene Regel mit leiser Vorwarnung
 FLATTERN_AB, ROT_DAUER_H = 4, 12
 
@@ -390,7 +391,9 @@ def pruefe_entscheidung(ampel, orte, radar, nc60, messung, cape, dwd, s, boeen_f
         (risiko >= 80 and (regen_3h >= 8 or regen_1h >= 5), f"KI-Risiko {z(risiko)} %"), (glatt_eigen == "ROT", "Glatteis")) if an]
     akut = [x for x in dwd if not x.get("spaeter")]
     werte = f"Eigene Werte: Böen {z(boeen)} km/h (Grenze {z(s['sturm_alarm'])}), Regen {z(regen_1h)} mm/h (Grenze {z(g1)})"
-    if ampel == "ROT" and not eigene:
+    # Sturmnacht 01./02.01.2027: ROT war richtig, trotzdem kam mehrmals "bitte prüfen". Gilt eine amtliche Warnung vor schwerem Sturm, ist ROT begründet
+    sturm_amtlich = any(w in f"{x['event']} {x['headline']}".upper() for x in akut if not x.get("vorab") for w in SCHWERER_STURM)
+    if ampel == "ROT" and not eigene and not sturm_amtlich:
         if akut and dwd_grund: melde("Entscheidung", "GELB", f"ROT nur wegen der DWD-Warnung. {dwd_grund} Nächste 3 Stunden: {werte}. Bitte prüfen")
         elif akut: melde("Entscheidung", "GELB", f"ROT nur wegen der DWD-Warnung „{akut[0]['headline']}“. {werte}. Bitte prüfen")
         else: melde("Entscheidung", "ROT", f"ROT ohne erkennbaren Grund. {werte}. Bitte prüfen")
@@ -409,7 +412,7 @@ def pruefe_entscheidung(ampel, orte, radar, nc60, messung, cape, dwd, s, boeen_f
     if wechsel >= FLATTERN_AB:
         melde("Wechsel", "GELB", f"Die Ampel hat in 3 Stunden {wechsel}-mal gewechselt")
     lang = [(t, a) for t, a in verlauf if t >= jetzt - timedelta(hours=ROT_DAUER_H, minutes=15)]
-    if ampel == "ROT" and lang and all(a == "ROT" for _, a in lang) and lang[0][0] <= jetzt - timedelta(hours=ROT_DAUER_H - 0.5):
+    if ampel == "ROT" and not sturm_amtlich and lang and all(a == "ROT" for _, a in lang) and lang[0][0] <= jetzt - timedelta(hours=ROT_DAUER_H - 0.5):
         melde("Dauer", "GELB", f"ROT seit über {ROT_DAUER_H - 1} Stunden. Bitte prüfen, ob das noch stimmt")
     return funde
 

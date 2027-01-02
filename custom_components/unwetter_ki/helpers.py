@@ -258,6 +258,8 @@ REGEN_ESKALATION_SEK = 1500  # deutlich mehr Regen: frühestens nach 25 min erne
 HINWEIS = "Automatische private Vorhersage, Fehlwarnungen sind möglich. Bitte auch die amtlichen Warnungen beachten (DWD, NINA)."
 
 RADAR_AUSFALL_SEK = 2 * 3600
+ERINNERUNG_SEK = 2 * 3600  # Michael 02.01.2027: Dauer-ROT alle 2 h mit EINER stillen Telegram-Nachricht (Sturmnacht 01./02.01.: 13 Erinnerungen, rund 42 Nachrichten)
+STURM_ZUNAHME_KMH, STURM_ZUNAHME_SEK = 20, 1500  # deutlich stärkere Böen als zuletzt gemeldet: gleich eine stille Nachricht
 VORWARNUNG_PAUSE_SEK = 3 * 3600  # dieselbe amtliche Warnung nur einmal, auch wenn der DWD sie zwischendurch erneuert
 
 def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, radar_ok=True, vorwarnung="", kommt=(), sturm_info=""):
@@ -301,17 +303,24 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, rad
         seit = now - st.get("last_ping_ts", 0)
         neue_flut = bool(st.get("active")) and typ == "FLUT" and st.get("typ") != "FLUT"
         mehr_regen = bool(st.get("active")) and r3h >= st.get("r3h", 0) + 5.0 and seit > REGEN_ESKALATION_SEK
-        if not st.get("active") or seit > 3600 or neue_flut or mehr_regen or st.get("offen"):
-            # v3.0.0 (Michael 26.12.): dauert dieselbe Gefahr nur an, kommt die stündliche Wiederholung ohne Ton
-            leise = bool(st.get("active")) and not (neue_flut or mehr_regen or st.get("offen")) and typ == st.get("typ")
+        gleich = bool(st.get("active")) and typ == st.get("typ")
+        mehr_sturm = gleich and typ == "STURM" and boeen >= st.get("boeen", boeen) + STURM_ZUNAHME_KMH and seit > STURM_ZUNAHME_SEK
+        if not st.get("active") or seit > (ERINNERUNG_SEK if gleich else 3600) or neue_flut or mehr_regen or mehr_sturm or st.get("offen"):
+            # v3.0.0 (Michael 26.12.): dauert dieselbe Gefahr nur an, kommt die Erinnerung ohne Ton
+            leise = gleich and not (neue_flut or mehr_regen or st.get("offen"))
             titel_map = {"FLUT": "🌊🚨 <b>STURZFLUT- & HANGABFLUSS-ALARM", "HAGEL": "🧊🚨 <b>HAGEL- & GEWITTER-ALARM", "STURM": "💨🚨 <b>STURM- & ORKAN-ALARM", "TEST": "🧪🚨 <b>TEST-ALARM / PROBEBETRIEB"}
             hdr = titel_map.get(typ, "🚨 <b>UNWETTER-ALARM")
             ts_tag = datetime.now().strftime("%Y-%m-%d %H:%M")
             pfx = "ki_test" if ("TEST-ALARM" in begr or cfg.get("_testmodus")) else "ki"
             kb = {"inline_keyboard": [[{"text": "✅ Treffer (Echtes Unwetter)", "callback_data": f"{pfx}_treffer_{ts_tag}"}, {"text": "❌ Fehlalarm", "callback_data": f"{pfx}_fehlalarm_{ts_tag}"}]]}
             mentions = (cfg.get(CONF_TG_MENTIONS) or "").strip()
-            ok = sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – DAUERT AN' if leise else ''}</b>\n{begr}\n{mod_txt}\n<i>ℹ️ {HINWEIS}</i>{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb, leise=leise)
-            if pfx == "ki": rueckmeldung.merke_alarm(ts_tag, typ, r3h, boeen)
+            ok = sende_telegram(cfg, f"{hdr} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – WIRD STÄRKER' if leise and mehr_sturm else ' – DAUERT AN' if leise else ''}</b>\n{begr}\n{mod_txt}\n<i>ℹ️ {HINWEIS}</i>{'\n👤 ' + mentions if mentions else ''}", reply_markup=kb, leise=leise)
+            if pfx == "ki" and not (leise and ok is False): rueckmeldung.merke_alarm(ts_tag, typ, r3h, boeen)
+            if leise:  # nur diese eine Nachricht, kein Bark, ntfy oder HA-App. Telegram gestört: nächster Lauf versucht es wieder, weiter ohne Ton
+                if ok is not False:
+                    st.update({"last_ts": now, "last_ping_ts": now, "r3h": r3h, "boeen": boeen})
+                    _atomic_json_write(st_f, st)
+                return
             # v3.0.0: Nur die erste Telegram-Nachricht hat einen Ton, und der Weckruf kommt ganz zuletzt: jede spätere Nachricht mit Ton bricht ihn am iPhone ab
             if ok is False: pass  # Telegram gestört: den Weckruf nicht aufhalten, die Hinweise kommen beim Nachholen
             elif typ == "FLUT": sende_telegram(cfg, f"⚠️   <b>ACHTUNG HANGABFLUSS:</b> Felder nehmen keinen Regen mehr auf ({r3h} mm/3h)! Einläufe & Keller prüfen!", leise=True)
@@ -319,11 +328,11 @@ def alarm_manager(cfg, ampel, typ, begr, mod_txt, r3h, boeen, daten_ok=True, rad
             elif typ == "STURM": sende_telegram(cfg, f"⚠️   <b>STURMGEFAHR ({sturm_info or f'Böen {boeen} km/h'}):</b> Lose Gegenstände, Tore & Dachfenster sichern!", leise=True)
             if not st.get("offen") or seit > 3600:
                 for sende in (sende_ha_wecker, sende_weckruf):
-                    sende(cfg, f"🚨 {'TEST-ALARM' if typ == 'TEST' else 'UNWETTER-ALARM'} ({cfg.get(CONF_ORT, 'Sünzhausen')}){' – dauert an' if leise else ''}", f"{begr}\n{HINWEIS}", leise=leise)
+                    sende(cfg, f"🚨 {'TEST-ALARM' if typ == 'TEST' else 'UNWETTER-ALARM'} ({cfg.get(CONF_ORT, 'Sünzhausen')})", f"{begr}\n{HINWEIS}", leise=False)
             time.sleep(10)
             sende_telegram(cfg, "🆘 <b>KI-WÄCHTER AKTIV:</b> Lage wird alle 10 Min. überwacht!", leise=True)
             if typ != "TEST":
-                st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "typ": typ, "offen": ok is False})
+                st.update({"last_ts": now, "last_ping_ts": now, "active": True, "r3h": r3h, "boeen": boeen, "typ": typ, "offen": ok is False})
                 _atomic_json_write(st_f, st)
     elif st.get("active") and not daten_ok:
         if not st.get("ohne_daten"):

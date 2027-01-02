@@ -102,9 +102,9 @@ class TestAlarmablauf(V297):
         _, m = self.l(10, boeen=100.0); self.assertIn("STURM", m)
         _, m = self.l(20, boeen=100.0); self.assertEqual(m, "")
 
-    def test_stuendliche_wiederholung_bleibt(self):
+    def test_erinnerung_alle_zwei_stunden(self):
         self.l(boeen=100.0)
-        self.assertEqual(self.l(50, boeen=100.0)[1], ""); self.assertIn("STURM", self.l(61, boeen=100.0)[1])
+        self.assertEqual(self.l(50, boeen=100.0)[1], ""); self.assertEqual(self.l(110, boeen=100.0)[1], ""); self.assertIn("STURM", self.l(121, boeen=100.0)[1])
 
     def test_token_nicht_im_log(self):
         with self.assertLogs("unwetter_ki.helpers", "ERROR") as log, mock.patch("requests.post", side_effect=Exception("url /botGEHEIM/send")):
